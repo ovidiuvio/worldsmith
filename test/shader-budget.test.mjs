@@ -19,7 +19,7 @@ const OVER = {
   'terra-surface-geology': 30000,       // one function (geologyLand), one pass
   'surface-closeup': 48000,             // optional, compiled when the camera comes near, falls back to the orbit program
   'surface-orbit': 28000,
-  'composite': 34000,
+  'composite-giant': 30000,             // the same, for a moon with its giant in the sky
 };
 const limit = (name) => OVER[name] ?? BUDGET;
 const terrestrial = () => WS.gen.visibleTypes().filter((t) => t.family === 'terrestrial');
@@ -54,6 +54,7 @@ test('the render and sky programs stay within their ceilings', () => {
   check('sky-cosmos-lens-pixel', size(R.SKY_FS, { COSMOS: 1, HAS_LENS: 1 }));
   check('sky-sun', size(R.SUN_FS));
   check('composite', size(R.terrestrial.COMPOSITE_FS));
+  check('composite-giant', size(R.terrestrial.COMPOSITE_FS, { GIANT: 1 }));
   for (const t of terrestrial()) {
     const spec = WS.gen.createSpec(t.id, 7, {});
     const plan = Passes.terrestrialPlan(spec, R.terrestrial.resolveRender(spec), { id: 'high' }, { hasBed: !!spec.surface?.geology });

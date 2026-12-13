@@ -1657,8 +1657,12 @@ Layer cloudSheet(vec3 ro, vec3 rd, float t, float pa) {
     // warped domain does.  Where the layer has no clear direction the average shrinks to a point and the fibres fade
     float lg = cloudLod(fp) + 1.0, hg = uCubeTexel * exp2(lg);
     vec3 east = normalize(vec3(q.z, 0.0, -q.x) + vec3(1e-4, 0.0, 0.0)), north = cross(q, east);
-    float g0 = cloudTexel(q, lg).g;
-    vec3 grad = east * (cloudTexel(normalize(q + east * hg), lg).g - g0) + north * (cloudTexel(normalize(q + north * hg), lg).g - g0);
+    float g0 = 0.0, ge = 0.0, gn = 0.0;
+    for (int k = uZero; k < 3; k++) {       // one call site for the three reads
+      float v = cloudTexel(k == 0 ? q : normalize(q + (k == 1 ? east : north) * hg), lg).g;
+      if (k == 0) g0 = v; else if (k == 1) ge = v; else gn = v;
+    }
+    vec3 grad = east * (ge - g0) + north * (gn - g0);
     vec3 along = cross(q, grad) / max(length(grad), 0.04);     // unit along a clear streak, shorter where there is none
     float f1 = 0.0, f2 = 0.0;
     for (int k = -2; k <= 2; k++) f1 += noise3(q * 420.0 + along * (float(k) * 0.65), fp * 420.0);
@@ -1718,13 +1722,34 @@ void main() {
       float a = max(o.x, 0.0);
       bool through = i.x <= i.y && i.y > 0.0;
       float b = min(through && i.x > 0.0 ? i.x : o.y, t1);
-      if (b > a) { Layer l = cloudSlab(ro, rd, a, b, pa, xi); if (l.T < 0.9995) layers[nl++] = l; }
-      if (through && max(i.y, a) < min(o.y, t1)) { Layer l = cloudSlab(ro, rd, max(i.y, a), min(o.y, t1), pa, xi); if (l.T < 0.9995 && nl < 4) layers[nl++] = l; }
+      // the near and the far crossing of the slab, then of the sheet: one call site each, in a loop (uZero keeps it one). A
+      // second call copies the whole routine into the program, and slow shader compilers (Direct3D's) pay for every copy.
+      // The loops fill plain variables: those compilers handle writes into the layer array badly inside a loop.
+      Layer near = Layer(vec3(0.0), 1.0, 0.0), far = near;
+      bool hasNear = false, hasFar = false;
+      for (int k = uZero; k < 2; k++) {
+        float sa = k == 0 ? a : max(i.y, a), sb = k == 0 ? b : min(o.y, t1);
+        if (k == 0 ? b > a : through && sa < sb) {
+          Layer l = cloudSlab(ro, rd, sa, sb, pa, xi);
+          if (l.T < 0.9995) { if (k == 0) { near = l; hasNear = true; } else { far = l; hasFar = true; } }
+        }
+      }
+      if (hasNear) layers[nl++] = near;
+      if (hasFar) layers[nl++] = far;
     }
     vec2 h = raySphere(ro, rd, uCloudGeom.z);
     if (h.x <= h.y) {
-      if (h.x > t0 && h.x < t1 && nl < 4) { Layer l = cloudSheet(ro, rd, h.x, pa); if (l.T < 0.9995) layers[nl++] = l; }
-      if (h.y > t0 && h.y < t1 && nl < 4) { Layer l = cloudSheet(ro, rd, h.y, pa); if (l.T < 0.9995) layers[nl++] = l; }
+      Layer near = Layer(vec3(0.0), 1.0, 0.0), far = near;
+      bool hasNear = false, hasFar = false;
+      for (int k = uZero; k < 2; k++) {
+        float t = k == 0 ? h.x : h.y;
+        if (t > t0 && t < t1) {
+          Layer l = cloudSheet(ro, rd, t, pa);
+          if (l.T < 0.9995) { if (k == 0) { near = l; hasNear = true; } else { far = l; hasFar = true; } }
+        }
+      }
+      if (hasNear) layers[nl++] = near;       // at most two slab and two sheet layers: always room
+      if (hasFar) layers[nl++] = far;
     }
     for (int a = 1; a < nl; a++) for (int b = a; b > 0; b--) if (layers[b].t < layers[b - 1].t) { Layer tmp = layers[b]; layers[b] = layers[b - 1]; layers[b - 1] = tmp; }
   }
