@@ -42,7 +42,7 @@ Defaults (`defaults.js`) describe an Earth analogue; "a..b" means randomised per
 | name | meaning | range | default |
 |---|---|---|---|
 | `heightScale` | displaced radius = 1 + heightScale·h (shared with renderer) | 0.004–0.02 | 0.009 |
-| `normalStrength` | extra slope exaggeration of the normal map | 0.5–3 | 1 |
+| `normalStrength` | extra slope exaggeration of the normal map | 0.5–5 | 1 |
 | `warp` | large-scale irregularity of regions and plate boundaries | 0–2 | 1 |
 | `features` | plugin list, see §3 | array | [] |
 | `continents.enabled` | continental crust model; `false` = rocky base (airless, ice) | bool | true |

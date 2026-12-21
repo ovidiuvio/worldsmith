@@ -60,7 +60,7 @@
     {
       id: 'relief', controls: [
         r('terrain.heightScale', 'Overall relief', 0.002, 0.025, 0.0005, 'Height of the whole landscape above and below the datum.', { def: 0.009, random: [0.005, 0.016] }),
-        r('terrain.normalStrength', 'Surface ruggedness', 0.2, 2.5, 0.05, 'How strongly slopes catch the light up close.', { def: 1, format: 'x', random: [0.6, 1.6] }),
+        r('terrain.normalStrength', 'Surface ruggedness', 0.2, 5, 0.05, 'How strongly slopes catch the light up close.', { def: 1, format: 'x', random: [0.6, 1.6] }),
         r('terrain.warp', 'Regional warping', 0, 2.5, 0.05, 'Large-scale swirls of regions and landform borders.', { def: 1, random: [0.5, 1.8] }),
         r('terrain.relief.hills', 'Rolling hills', 0, 2, 0.05, 'Gentle undulation of the ground.', { def: 1, random: [0.4, 1.5] }),
         r('terrain.relief.highlands', 'Highland swells', 0, 2, 0.05, 'Broad raised country above the plains.', { def: 1, random: [0.4, 1.5] }),
