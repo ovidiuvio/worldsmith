@@ -202,7 +202,8 @@ in the address). A new seed gives new geography in the same look; choosing a loo
 all** returns to it. Ecumenopolis and Hydrocarbon open in a new default look and keep the earlier one as **Classic**.
 
 So do the 22 Earth-like types, which open in **Woven** (`src/gen/looks-woven.js`): land and sea broken up more finely, patchier
-colour, a little more relief, clumped cloud and thinner air, each worked out from the type's own values.
+colour, a little more relief with slopes that catch much more light, clumped cloud and thinner air, each worked out from the
+type's own values.
 
 **Painted Belts** is an extra look of the Gas Giant (its default is unchanged): white zones against rust, crimson or gold
 belts, the palette going with the seed, bigger swirls, fine threads drawn along the belts and less blue haze.

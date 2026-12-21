@@ -1,8 +1,8 @@
 // Woven: what every Earth-like type now opens as; 'classic' in the Look list brings back the earlier one exactly.
-// Land and sea are broken up more finely, colour zones are drawn through bent noise, relief is a little stronger, cloud
-// breaks into clumps and the air is thinner.  Unlike other looks it starts from the world's own values and moves each
-// only the intended way, so a type keeps its character: a shelf is never narrowed and sea is never added (tundra is the
-// exception: it needs water and snow to read as cold).
+// Land and sea are broken up more finely, colour zones are drawn through bent noise, relief is a little stronger and its
+// slopes catch much more light, cloud breaks into clumps and the air is thinner.  Unlike other looks it starts from the
+// world's own values and moves each only the intended way, so a type keeps its character: a shelf is never narrowed and sea
+// is never added (tundra is the exception: it needs water and snow to read as cold).
 (function () {
   'use strict';
   const WS = window.WS;
@@ -14,6 +14,7 @@
   const SCATTERED = new Set(['ocean', 'archipelago', 'atoll']);   // their own scatter of land is the point: the layout stays
   const LESS_SEA = new Set(['terran', 'continental', 'forest', 'tropical', 'jungle', 'mediterranean']);
   const DRY = new Set(['desert', 'arid']);                        // keep their own cloud cover
+  const GENTLE = new Set(['savannah', 'prairie', 'steppes', 'arid']);   // steeper than 2, plains blotch black and arid loses its wash lines
 
   const atLeast = (own, to) => Math.max(own ?? to, to);
   const atMost = (own, to) => Math.min(own ?? to, to);
@@ -44,7 +45,7 @@
       surface: { flow: 1 },
       shading: { relief: halfway(s.shading?.relief, 1.8) },
       terrain: {
-        normalStrength: halfway(t.normalStrength, 1.9),
+        normalStrength: atLeast(t.normalStrength, GENTLE.has(type) ? 2 : 3),   // lit slopes only: ridges and valleys read from close up
         relief: { roughness: Math.min(halfway(rough, 2.4), Math.max(rough, 2)), hills: halfway(t.relief?.hills, 2) },   // the roughness control stops at 2
         mountains: { erosion: halfway(t.mountains?.erosion, 1.6) },
       },
