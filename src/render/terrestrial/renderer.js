@@ -605,7 +605,7 @@ Detail surfaceDetail(vec3 n, vec3 slope, vec3 regional, float fp, float mountain
     acc += w * g * damp * (0.95 - 0.07 * float(k));
     Rm = OCT_ROT * Rm; freq *= 2.13; amp *= 0.58;
   }
-  float strength = mix(0.062, 0.095, mountain) + 0.02 * veg - 0.045 * sand - 0.055 * ice;
+  float strength = mix(0.062, 0.095, mountain) + 0.02 * veg - 0.045 * sand - 0.035 * ice;
   d.slope = -(acc - n * dot(acc, n)) * strength;
   // drainage across the plains: branching channels that run down the regional slope
   if (uDrainage > 0.0 && mountain < 0.8 && sand < 0.6 && ice < 0.6 && fp * F * 0.34 < 0.5) {
@@ -1097,7 +1097,7 @@ void main() {
       float chroma = saturate((max(albedo.r, max(albedo.g, albedo.b)) - min(albedo.r, min(albedo.g, albedo.b))) / max(lum, 1e-3) * 1.6);
       float solid = 1.0 - saturate(uCraterDetail);
       albedo *= 1.0 + vec3(0.2, 0.06, -0.13) * (hue * 0.7 + broad * 0.3) * chroma * w * (1.0 - ice) * patchy;
-      albedo *= 1.0 + broad * 0.22 * w * (1.0 - ice) * (0.4 + 0.6 * solid) * patchy;
+      albedo *= 1.0 + broad * 0.22 * w * (1.0 - ice * 0.7) * (0.4 + 0.6 * solid) * patchy;
       // stony plateaus (crisp edged, as rock units look from orbit) and pale pans break up the plains
       float su = noise3(n * f * 0.55 + 53.0, c * 0.55) + 0.55 * noise3(n * f * 1.5 + 13.0, c * 1.5) + 0.3 * noise3(n * f * 4.2, c * 4.2);
       float stony = smoothstep(0.17 - c, 0.27 + c, su);
@@ -1119,7 +1119,7 @@ void main() {
     float wf = (1.0 - smoothstep(0.25, 0.7, cf)) * detW;
     if (wf > 0.0) {
       vec4 b = cell3(n * fine, cf);
-      albedo *= 1.0 + ((b.r - 0.42) * 0.42 * veg + (noise3(n * fine * 0.8, cf * 0.8)) * 0.12) * wf * (1.0 - ice);
+      albedo *= 1.0 + ((b.r - 0.42) * 0.42 * veg + (noise3(n * fine * 0.8, cf * 0.8)) * 0.12) * wf * (1.0 - ice * 0.8);
       // Cracks and leads belong to sea ice and ice shells, never to snow on land.  The bake marks sea ice
       // only on ocean worlds in a hairline band just above sea level (shaders-surface.js: oceanOn &&
       // h in [0,0.0025) && hSmooth<0.003 && t.ice>0.55).  The renderer has no hSmooth/t.ice, but the baked
@@ -1159,7 +1159,7 @@ void main() {
   float midK = uClose * uCloseR2.x * (1.0 - smoothstep(0.0017, 0.0030, fpMin)) * saturate(uDetail);
   // the airless path has no middle distance layer: skip it unless the close range is active
   if (water < 0.4 && (closeK > 0.0 || (midK > 0.0 && uCloseKind != 1))) {
-    if (uCloseKind == 0 || uCloseKind == 4) det.slope *= 1.0 - 0.5 * closeK;
+    if (uCloseKind == 0) det.slope *= 1.0 - 0.5 * closeK;
     closeUp(n, qd, fp, closeK, midK, slope, rawH, uSunObj, sand, rough, water, veg, ice, albedo, closeSlope, closeShade, closeGlow);
   }
 #endif
@@ -2161,8 +2161,7 @@ void main() { o = vec4(texelFetch(uTex, ivec2(gl_FragCoord.xy), 0).rgb, 1.0); }
       if (R2.types && spec.terrain?.iceShell?.enabled) return 2;
       if (!this.params.atmosphere.enabled) return 1;
       // cratered rock that no water has ever shaped keeps the regolith treatment, thin air or not
-      if (R2.types && spec.hydrology?.enabled === false && this.craterDetail() > 0.15) return 1;
-      return R2.types && WS.SNOW_TYPES.has(WS.gen.baseOf(spec)) ? 4 : 0;
+      return R2.types && spec.hydrology?.enabled === false && this.craterDetail() > 0.15 ? 1 : 0;
     }
     closeGeology(hs) {
       const spec = this.spec, P = spec.surface?.palette || {};

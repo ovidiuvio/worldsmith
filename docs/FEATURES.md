@@ -516,9 +516,7 @@ A second, procedural detail pass fades in as the camera comes within 1.8 planet 
 Low and uses fewer octaves on Medium. Barren (airless rocky) worlds take a regolith path, with fewer crater classes
 on Medium and High. Desert, dune, arid, badlands, alpine, highland, steppes, terran and continental get a second layer:
 dunes, rock and drainage colour, mid-distance structure and close cloud puffs; geology-coloured worlds keep their
-baked rock colour, and deep snow stays soft. Glacial and arctic worlds (and the types built on them) get a snow and ice
-material instead: drifts drawn out along the latitude, bare blue ice with torn edges and crevasses across slopes, on
-white ground only. The per-planet toggle *Close-up landforms* is `shading.closeup`. For
+baked rock colour, and deep snow stays soft. The per-planet toggle *Close-up landforms* is `shading.closeup`. For
 development, `WS.closeR2` exposes `{mid, dunes, litho, types, extra}`. On High at 2560×1440 it costs about 10 ms
 more per close frame on desert, arid and mountain worlds.
 

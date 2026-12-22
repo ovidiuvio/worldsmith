@@ -51,7 +51,6 @@
     else if (r2.types !== false && spec.terrain?.iceShell?.enabled) closeKind = 2;
     else if (airless) closeKind = 1;
     else if (r2.types !== false && spec.hydrology?.enabled === false && craterDetail > 0.15) closeKind = 1;
-    else if (r2.types !== false && WS.SNOW_TYPES?.has(base)) closeKind = 4;
 
     let needCloseup = false;
     if (q.id !== 'low' && (opts.closeAll || spec.shading?.closeup !== false)) {

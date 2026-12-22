@@ -105,7 +105,7 @@ const main = async () => {
     const add = (label, fs, defines) => jobs.push({ label, fs, defines });
 
     // Terrestrial orbit & closeup across representative archetypes
-    for (const type of ['terran', 'barren', 'lava', 'europa', 'ecumenopolis', 'desert', 'alpine', 'glacial', 'dune']) {
+    for (const type of ['terran', 'barren', 'lava', 'europa', 'ecumenopolis', 'desert', 'alpine', 'dune']) {
       const spec = WS.gen.createSpec(type, 7, {});
       const params = R.resolveRender(spec);
       const plan = Passes.terrestrialPlan(spec, params, { id: 'high' }, { hasBed: !!spec.surface?.geology });

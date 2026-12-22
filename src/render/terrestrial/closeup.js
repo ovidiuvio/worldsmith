@@ -25,7 +25,7 @@ uniform int uCloseCraters;       // crater-bowl classes kept by the tier (0..3)
 uniform vec3 uCloseRock, uCloseSand, uCloseSnow;
 uniform vec3 uCloseStain;         // factor on the ice inside fractures and troughs (rust by default)
 uniform vec4 uCloseR2;           // x middle distance layer, y wind dunes, z rock and drainage colour, w extras
-uniform int uCloseKind;          // 0 weathered land, 1 airless regolith, 2 ice shell, 3 volcanic, 4 snowfields
+uniform int uCloseKind;          // 0 weathered land, 1 airless regolith, 2 ice shell, 3 volcanic
 uniform vec3 uCloseBeds[5];      // colours of the rock formations
 uniform vec4 uCloseGeo;          // x height units to slope, y bedding strength, z formations per height unit, w sandiness of the world
 uniform float uCloseSalt;        // evaporite flats around standing water (water and brine worlds)
@@ -453,7 +453,7 @@ float cRelief(vec3 qd, float texels) {
 }
 #endif
 
-#if !defined(CLOSE_KIND) || CLOSE_KIND == 0 || CLOSE_KIND == 2 || CLOSE_KIND == 4
+#if !defined(CLOSE_KIND) || CLOSE_KIND == 0 || CLOSE_KIND == 2
 // crisp the baked maps at the scale of a few texels: data driven, so it cannot shimmer more than they do
 void cCrisp(vec3 n, vec3 qd, float fp, float tone, float relief, inout vec3 albedo, inout vec3 slope) {
   float lod = max(log2(fp / uTerrain.w), 0.0);
@@ -673,63 +673,7 @@ void closeVolcanic(vec3 n, vec3 qd, float fp, float k, float km, vec3 bakedSlope
 }
 #endif
 
-// ----------------------------------------------------------------------------------------------- snow and glacier ice
-// Atmosphere worlds whose land is mostly frozen: wind cut drifts, bare blue ice with fractures and crevasse fields, each
-// with its own crisp borders so that they read as different materials.
-#if !defined(CLOSE_KIND) || CLOSE_KIND == 4
-void closeSnow(vec3 n, vec3 qd, float fp, float k, float km, vec3 bakedSlope, vec3 sunL, float ice,
-               inout vec3 albedo, inout vec3 slope, inout float shade) {
-  float K = max(k, km);
-  cCrisp(n, qd, fp, 0.6 * K, 0.6 * K, albedo, slope);                        // the rock that stands out of the ice
-  float snow = smoothstep(0.4, 0.9, ice) * K;
-  if (snow <= 0.001) return;
-  vec3 so = cSeed(733u);
-  vec3 warp = noise3d(n * 40.0 + 3.0 + so, fp * 40.0).yzw * cAA(fp * 40.0);
-  float grade = length(bakedSlope), steep = smoothstep(0.03, 0.22, grade);
-  // bare blue ice where the wind strips the snow off: patches with torn edges, more of it on slopes
-  vec4 b = cFbm(n * 55.0 + warp * 0.25 + 9.0 + so, fp * 55.0, 5);
-  float field = b.x + steep * 0.1, edge = 0.006 + fp * 80.0;
-  float white = smoothstep(0.3, 0.45, cLum(albedo)) * smoothstep(0.98, 1.05, albedo.b / max(albedo.r, 1e-3));   // never on tan or grey-brown ground
-  float bare = cStep(0.2, field, edge) * white;
-  float lee = cStep(0.14, field, edge) * white * (1.0 - bare);                       // the drift banked against each patch
-  // sastrugi: ridged drifts drawn out along the latitude, in two sizes, gathered into fields
-  vec3 stretch = vec3(1.0, 4.2, 1.0), grad = vec3(0.0);
-  float crest = 0.0;
-  for (int i = uZero; i < 2; i++) {
-    float f = i == 0 ? 130.0 : 420.0, c = fp * f, w = cAA(c * 2.2) * (i == 0 ? K : k);
-    if (w <= 0.0) continue;
-    vec4 s = noise3d(n * stretch * f + warp * (0.35 + 0.25 * float(i)) + float(i) * 19.0 + so, c * 2.2);
-    float ax = sqrt(s.x * s.x + 0.012 + c * c);
-    float patch_ = smoothstep(-0.18, 0.2, noise3(n * f * 0.16 + float(i) * 31.0 + so, c * 0.16));
-    float a = w * patch_ * (1.0 - bare);
-    grad -= s.x / ax * s.yzw * stretch * a * (i == 0 ? 1.0 : 0.6);
-    crest += (0.35 - ax * 1.6) * a * (i == 0 ? 1.0 : 0.6);
-  }
-  grad = cTan(grad, n);
-  slope -= grad * 0.022 * snow;
-  vec3 Ls = normalize(cTan(sunL, n) + 1e-4);
-  shade *= 1.0 - clamp(dot(grad, Ls) * 0.09, -0.12, 0.16) * snow;
-  albedo *= mix(vec3(1.0), mix(vec3(0.86, 0.92, 1.0), vec3(1.09, 1.08, 1.06), smoothstep(-0.3, 0.3, crest)), snow * (1.0 - bare));
-  albedo *= 1.0 + lee * snow * 0.08;
-  // the bare ice is darker, bluer and smooth, crazed by pale healed fractures
-  float pc = fp * 260.0;
-  float crack = (1.0 - smoothstep(0.015, 0.05 + pc * 0.8, cell3(n * 260.0 + warp * 0.6, pc).y)) * cAA(pc);
-  vec3 blue = albedo * vec3(0.6, 0.79, 0.93) * (1.0 + b.x * 0.3);
-  albedo = mix(albedo, mix(blue, albedo * 1.04, crack * 0.6), bare * snow);
-  // crevasses open across the fall line where the ice moves over a slope
-  float open = steep * smoothstep(0.02, 0.22, noise3(n * 34.0 + 47.0 + so, fp * 34.0)) * snow * white;
-  float cc = fp * 520.0;
-  if (open > 0.01 && cAA(cc * 1.8) > 0.0) {
-    vec3 fall = normalize(cTan(bakedSlope, n) + 1e-5);
-    vec2 s = cPhasor(n * 520.0 + warp * 2.0, fall * 1.3, uDetailSeed + 733u);
-    float broken = smoothstep(-0.05, 0.2, noise3(n * 230.0 + so, fp * 230.0));
-    float gap = smoothstep(0.82 - cc, 0.99, s.x) * broken * cAA(cc * 1.8) * open;
-    albedo = mix(albedo, albedo * vec3(0.5, 0.67, 0.86), gap);
-    slope += fall * s.y * 0.03 * broken * cAA(cc * 1.8) * open;
-  }
-}
-#endif
-
+// ------------------------------------------------------------------------------------------- weathered, living land
 void closeUp(vec3 n, vec3 qd, float fp, float k, float km, vec3 bakedSlope, float rawH, vec3 sunL, float sand, float rough,
              float water, inout float veg, inout float ice, inout vec3 albedo, inout vec3 detSlope, out float shade, out vec3 glow) {
   shade = 1.0; glow = vec3(0.0);
@@ -744,9 +688,6 @@ void closeUp(vec3 n, vec3 qd, float fp, float k, float km, vec3 bakedSlope, floa
 #elif defined(CLOSE_KIND) && CLOSE_KIND == 3
   closeVolcanic(n, qd, fp, k, km, bakedSlope, albedo, detSlope, shade, glow);
   return;
-#elif defined(CLOSE_KIND) && CLOSE_KIND == 4
-  closeSnow(n, qd, fp, k, km, bakedSlope, sunL, ice, albedo, detSlope, shade);
-  return;
 #elif defined(CLOSE_KIND) && CLOSE_KIND == 1
   if (k <= 0.001) return;
   vec3 regionC = textureLod(uAlbedo, qd, 3.5).rgb;
@@ -757,7 +698,6 @@ void closeUp(vec3 n, vec3 qd, float fp, float k, float km, vec3 bakedSlope, floa
 #else
 #ifndef CLOSE_KIND
   if (uCloseKind == 2) { if (km > 0.0) cCrisp(n, qd, fp, 0.5 * km, 0.5 * km, albedo, detSlope); closeIce(n, fp, k, km, albedo, detSlope, shade); return; }
-  if (uCloseKind == 4) { closeSnow(n, qd, fp, k, km, bakedSlope, sunL, ice, albedo, detSlope, shade); return; }
   if (uCloseKind == 3) { closeVolcanic(n, qd, fp, k, km, bakedSlope, albedo, detSlope, shade, glow); return; }
   if (uCloseKind == 1) {
     // barren regolith keeps the first round path, crater counts, seeding and close range strength exactly

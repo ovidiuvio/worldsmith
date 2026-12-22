@@ -75,7 +75,7 @@
         r('shading.terrainShadows', 'Terrain shadows', 0, 1, 0.05, 'Self-shadowing of ridges and valleys.', { def: 1, format: 'pct' }),
         r('shading.photometry', 'Airless shading', 0, 1, 0.05, 'Retroreflection of dusty, airless ground; automatic follows the air.', { def: null, nullable: true, format: 'pct', random: false, when: (s) => !hasAir(s) }),
         r('shading.detail', 'Close-up detail', 0, 2, 0.05, 'Fine relief visible when the camera comes close.', { def: 1, format: 'x', when: () => true }),
-        t('shading.closeup', 'Close-up landforms', 'Procedural surface detail (regolith and craters, wind-blown dunes, rock and drainage colour, snow, glacier ice and mountain landforms) that emerges as the camera comes close; applies to barren, desert, dune, arid, badlands, alpine, highland, steppes, terran, continental, glacial and arctic worlds.', { def: true, random: false, when: (s) => WS.CLOSE_TYPES.has(WS.gen.baseOf(s)) }),
+        t('shading.closeup', 'Close-up landforms', 'Procedural surface detail (regolith and craters, wind-blown dunes, rock and drainage colour, snow and mountain landforms) that emerges as the camera comes close; applies to barren, desert, dune, arid, badlands, alpine, highland, steppes, terran and continental worlds.', { def: true, random: false, when: (s) => WS.CLOSE_TYPES.has(WS.gen.baseOf(s)) }),
       ],
     },
     {
