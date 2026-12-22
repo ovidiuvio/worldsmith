@@ -169,6 +169,77 @@ void main() {
   o = vec4(channel, valley, d < W ? q : 0.0, flood * (0.35 + 0.65 * q));
 }`;
 
+  // Landform raster: every channel segment of the hydrology network draws the cone h(t) + S * max(0, d - floor)
+  // around itself; the depth test keeps the lowest one (order independent, so every bake gets the same field).
+  // Ridges and crests form where the slopes of neighbouring valleys meet.
+  const LAND_VS = `
+layout(location = 0) in vec2 aCorner;
+layout(location = 1) in vec4 aA;
+layout(location = 2) in vec4 aB;
+layout(location = 3) in vec4 aS;
+uniform vec3 uU, uV, uN;
+uniform float uReach;
+flat out vec4 vA, vB, vS;
+void main() {
+  vA = aA; vB = aB; vS = aS;
+  vec3 a = aA.xyz, b = aB.xyz;
+  float R = uReach * 1.1 + 0.001;
+  vec3 along = b - a; float L = length(along);
+  vec3 t = L > 1e-6 ? along / L : normalize(cross(a, vec3(0.31, 0.77, 0.55)));
+  vec3 s = normalize(cross(a, t));
+  vec3 base = aCorner.x < 0.0 ? a : b;
+  vec3 q = base + t * aCorner.x * R + s * aCorner.y * R;
+  float w = dot(q, uN);
+  bool near_ = dot(a, uN) > 0.45 || dot(b, uN) > 0.45;
+  vec2 ndc = vec2(dot(q, uU) / w, dot(q, uV) / w);
+  gl_Position = near_ && w > 0.2 ? vec4(ndc, 0.0, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
+}`;
+  const LAND_FS = `
+#include "cube"
+#include "noise"
+uniform int uFace; uniform float uFaceSize;
+uniform float uReach;
+uniform uint uSeed;
+uniform vec2 uVary;   // hillslope gradient variation, distance warp
+flat in vec4 vA, vB, vS;
+out vec4 o;
+void main() {
+  vec3 p = cubeDir(uFace, gl_FragCoord.xy / uFaceSize);
+  vec3 a = vA.xyz, ab = vB.xyz - a;
+  float t = clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-14), 0.0, 1.0);
+  float d = length(p - a - ab * t);
+  if (d > uReach) discard;
+  // the same smooth field for every segment: hillslopes bend and crests curve instead of meeting as planes
+  float v = gnoise(p * 55.0, uSeed + 1u) * 0.6 + gnoise(p * 140.0, uSeed + 2u) * 0.3 + gnoise(p * 330.0, uSeed + 3u) * 0.15;
+  float S = mix(vS.x, vS.y, t) * exp(uVary.x * v);
+  float x = max(0.0, d - mix(vS.z, vS.w, t));
+  float h = mix(vA.w, vB.w, t) + S * x * (1.0 + uVary.y * gnoise(p * 90.0 + vec3(3.1), uSeed + 4u));
+  o = vec4(h, 0.0, 0.0, 1.0);
+  gl_FragDepth = clamp((h + 2.0) * 0.125, 0.0, 1.0);
+}`;
+  // Crest rounding: the lower of the height and its local average. Convex ground (crests, peaks) comes down and rounds
+  // off over uRound radians; valley floors and planar slopes are untouched, and no new hollow can form.
+  const LAND_RESOLVE_FS = `
+#include "cube"
+uniform int uFace; uniform float uFaceSize;
+uniform samplerCube uMin;
+uniform float uRound;
+out vec4 o;
+void main() {
+  vec3 p = cubeDir(uFace, gl_FragCoord.xy / uFaceSize);
+  float h = textureLod(uMin, p, 0.0).r;
+  if (h > 1e3 || uRound <= 0.0) { o = vec4(h, 0.0, 0.0, 1.0); return; }
+  vec3 t1 = normalize(cross(p, abs(p.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0))), t2 = cross(p, t1);
+  float sum = h * 0.25, w = 0.25;
+  for (int i = 0; i < 12; i++) {
+    float a = float(i) * 0.5235988 + (i >= 6 ? 0.2617994 : 0.0);
+    float r = uRound * (i >= 6 ? 1.0 : 0.5);
+    float s = textureLod(uMin, normalize(p + (t1 * cos(a) + t2 * sin(a)) * r), 0.0).r;
+    if (s < 1e3) { float k = i >= 6 ? 0.5 : 1.0; sum += s * k; w += k; }
+  }
+  o = vec4(min(h, sum / w), 0.0, 0.0, 1.0);
+}`;
+
   // ----------------------------------------------------------------------------------------------- river network
   /** Smooths the grid-aligned hydrology segments into meandering splines. Returns {a, b, count}. */
   function refineRivers(segs) {
@@ -422,6 +493,7 @@ void main() {
         fixed('normal', NORMAL_FS, { BAKE_AO: ao, ...defines }, 'terra-normal'),
         fixed('segments', SEG_FS, defines, 'terra-segments', SEG_VS),
         fixed('resample', RESAMPLE_FS, defines, 'terra-resample'),
+        ...(modules.HAS_LANDFORMS && !defines.TILED ? [fixed('landform', LAND_FS, {}, 'terra-landform', LAND_VS), fixed('landResolve', LAND_RESOLVE_FS, {}, 'terra-landform-resolve')] : []),
         ...(this.geology ? [fixed('down', DOWN_FS, defines, 'terra-down')] : []),
         ...extra,
       ];
@@ -437,6 +509,7 @@ void main() {
           base: prog('base'), normal: prog('normal'), segments: prog('segments'), resample: prog('resample'),
         };
         if (this.geology) programs.down = prog('down');
+        if (modules.HAS_LANDFORMS && !defines.TILED) { programs.landform = prog('landform'); programs.landResolve = prog('landResolve'); }
         for (const d of extra) programs[d.id] = prog(d.id);
         return programs;
       };
@@ -618,7 +691,7 @@ void main() {
         for (let k = 0; k < H * H; k++) {
           const c = f * H * H + k;
           const lk = out.lake[c] > -9;
-          a[k * 4] = out.delta[c]; a[k * 4 + 1] = lk ? out.lake[c] : 0; a[k * 4 + 2] = lk ? 1 : 0; a[k * 4 + 3] = 0;
+          a[k * 4] = out.delta[c]; a[k * 4 + 1] = lk ? out.lake[c] : 0; a[k * 4 + 2] = lk ? 1 : 0; a[k * 4 + 3] = out.landform ? out.landform[c] : 0;
           b[k * 4] = out.temperature[c]; b[k * 4 + 1] = out.moisture[c]; b[k * 4 + 2] = out.flow[c]; b[k * 4 + 3] = out.playa ? out.playa[c] : 0;
         }
         hydroA.upload(a, { face: f }); hydroB.upload(b, { face: f });
@@ -694,6 +767,64 @@ void main() {
       this.release(mesh);
     }
 
+    /** landform cube (r32f, heights relative to sea; 1e4 where no channel is in reach) and its elevation uniforms.
+     *  Capped at 2048: the network is far coarser, and every bake (cube or tiled) samples the same cube. */
+    async landform(climate, size) {
+      const spec = this.spec, lf = spec.hydrology.erosion.landforms;
+      const segs = climate.out.landSegs;
+      const S = Math.min(size, 2048, this.glu.maxCubeSize);
+      const n = segs ? segs.length / 12 : 0;
+      const tex = this.cube('r32f', n ? S : 1);
+      const gl = this.gl, glu = this.glu;
+      if (!n) {
+        for (let f = 0; f < 6; f++) tex.upload(new Float32Array([1e4]), { face: f });
+        return { tex, uniforms: { uLand: tex, uElevLow: climate.elev, uLandform: [0, 0, 0, 0] } };
+      }
+      const A = new Float32Array(n * 4), B = new Float32Array(n * 4), Sv = new Float32Array(n * 4);
+      for (let i = 0; i < n; i++) for (let c = 0; c < 4; c++) { A[i * 4 + c] = segs[i * 12 + c]; B[i * 4 + c] = segs[i * 12 + 4 + c]; Sv[i * 4 + c] = segs[i * 12 + 8 + c]; }
+      const mesh = this.own(glu.mesh({
+        attributes: [
+          { loc: 0, data: new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), size: 2 },
+          { loc: 1, data: A, size: 4, divisor: 1 }, { loc: 2, data: B, size: 4, divisor: 1 }, { loc: 3, data: Sv, size: 4, divisor: 1 },
+        ],
+        count: 4, mode: gl.TRIANGLE_STRIP,
+      }));
+      const reach = climate.out.landReach, round = (lf.round ?? 0.7) * climate.out.landCell;
+      const hard = this.cube('r32f', S);
+      let fb = null, depth = null;
+      const common = { uReach: reach, uSeed: (spec.noiseSeed + 7121) >>> 0, uVary: [lf.vary ?? 0.5, lf.warp ?? 0.3] };
+      const pass = (target, f) => {
+        glu.resetState();
+        if (!fb) {
+          fb = gl.createFramebuffer(); depth = gl.createRenderbuffer();
+          gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
+          gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, S, S);
+        }
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_CUBE_MAP_POSITIVE_X + f, target.handle, 0);
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
+        gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
+        gl.viewport(0, 0, S, S);
+        const [u, v, nn] = FACE_AXES[f];
+        gl.clearColor(1e4, 0, 0, 1); gl.clearDepth(1); gl.depthMask(true);
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS);
+        this.programs.landform.use().set(Object.assign({ uU: u, uV: v, uN: nn, uFace: f, uFaceSize: S }, common));
+        mesh.draw(n);
+        glu.resetState();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      };
+      const cost = (0.3 * n) / 20000;
+      await Promise.all([0, 1, 2, 3, 4, 5].map((f) => this.task(() => pass(hard, f), cost)));
+      this.check();
+      gl.deleteFramebuffer(fb); gl.deleteRenderbuffer(depth);
+      this.release(mesh);
+      await this.bake(this.programs.landResolve, [tex], { uMin: hard, uRound: round }, { cost: 0.3 });
+      this.check();
+      this.release(hard);
+      return { tex, uniforms: { uLand: tex, uElevLow: climate.elev, uLandform: [lf.residual ?? 0.4, lf.amount, lf.follow ?? 1, 0] } };
+    }
+
     /** final elevation, normals, surface materials and clouds at `size` */
     async bakeStage(shared, climate, size, weight) {
       const spec = this.spec, programs = this.programs;
@@ -718,12 +849,17 @@ void main() {
       // final elevation + masks
       const h32 = this.cube('r32f', size);
       const aux = [0, 1, 2, 3, 4].map(() => this.cube('rgba8', size));
+      const tl = performance.now();
+      const land = shared.modules.HAS_LANDFORMS ? await this.landform(climate, size) : null;
+      this.check();
+      if (land) this.info.timings[`landform${size}`] = Math.round(performance.now() - tl);
       const elevUniforms = Object.assign(this.elevationUniforms(shared, 1, size, climate), {
         uSeaLevel: climate.seaLevel, uHydroSize: climate.H, uHydroA: climate.hydroA, uHydroB: climate.hydroB,
         uBaseSurf: climate.base, uRiver: riverTex,
-      });
+      }, land ? land.uniforms : null);
       await this.bake(programs.elevation, [h32, ...aux], elevUniforms, { cost: 3.2, tile: 256, weight: weight * 0.42 });
       this.check();
+      if (land) this.release(land.tex);
       this.mark(`elev${size}`);
 
       // geology drivers: drainage, fans and basins from the final height

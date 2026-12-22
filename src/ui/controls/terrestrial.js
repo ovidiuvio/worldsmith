@@ -182,6 +182,7 @@
         r('hydrology.erosion.talus', 'Scree buildup', 6, 20, 1, 'Loose debris collecting below the slopes.', { def: 14, format: 'int', random: [9, 18], when: (s) => !!s.hydrology?.enabled }),
         r('hydrology.erosion.deposition', 'Sediment deposition', 0, 1, 0.02, 'How much eroded material is laid down again.', { def: 0.35, format: 'pct', random: [0.15, 0.6], when: (s) => !!s.hydrology?.enabled }),
         r('hydrology.erosion.uplift', 'Tectonic uplift', 0, 1.5, 0.05, 'New ground rising as the rivers cut down.', { def: 1, format: 'x', random: [0.6, 1.3], when: (s) => !!s.hydrology?.enabled }),
+        r('hydrology.erosion.landforms.amount', 'River-built ranges', 0, 1, 0.05, 'Off: uplands keep the noise relief. On: ranges, valleys and crests are rebuilt by uplift and river erosion.', { def: 0, format: 'pct', random: false, when: (s) => !!s.hydrology?.enabled }),
         t('hydrology.rivers.enabled', 'Rivers', 'Off: no branching river network is drawn.', { def: true, random: false, when: (s) => !!s.hydrology?.enabled }),
         r('hydrology.rivers.density', 'River density', 0, 3.2, 0.05, 'How closely spaced the river channels are.', { def: 1, format: 'x', random: [0.5, 2], when: (s) => !!s.hydrology?.enabled && !!s.hydrology?.rivers?.enabled }),
         r('hydrology.rivers.width', 'River width', 0.4, 2, 0.05, 'Breadth of the channels.', { def: 1, format: 'x', random: [0.7, 1.5], when: (s) => !!s.hydrology?.enabled && !!s.hydrology?.rivers?.enabled }),

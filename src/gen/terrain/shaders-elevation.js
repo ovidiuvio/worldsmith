@@ -1865,9 +1865,25 @@ void seaIce(Geo g, inout Terrain t) {
 }
 `;
 
+  // uplands and ranges: the valleys and crests of the hydrology network (landform raster, warped like the rivers so
+  // channels stay on the valley floors) plus the noise detail finer than the hydrology grid, toned down
+  const LANDFORM_BLEND = `
+    if (landW > 0.001) {
+      float lh = textureLod(uLand, normalize(mix(p, riverWarp(p, uSeed), uLandform.z)), 0.0).r;
+      if (lh < 50.0) {
+        float fine = noiseH - cubeBicubic(uElevLow, p, uHydroSize).r;
+        float k = landW * smoothstep(0.0, 0.03, t.h);
+        t.h = mix(t.h, lh + uLandform.x * fine, k);
+      }
+    }`;
+
   const ELEV_MAIN = `
 #ifdef HAS_TEC_TEXTURE
 uniform float uPlateWarp;
+#endif
+#ifdef HAS_LANDFORMS
+uniform samplerCube uLand, uElevLow;
+uniform vec4 uLandform;   // residual noise kept, amount, river warp followed
 #endif
 void main() {
   vec3 p = cubeDir(uFace, BAKE_PIXEL / uFaceSize);
@@ -1903,13 +1919,13 @@ void main() {
     if (uTidal > 0.5) g.wind = normalize(uSubstellar - p * dot(p, uSubstellar) + east * 0.2 + 1e-4);
   }
   vec2 lake = vec2(0.0);
-  float delta = 0.0;
+  float delta = 0.0, landW = 0.0;
   if (uStage == 1) {
     g.seaLevel = uSeaLevel;
     vec3 pc = normalize(p + 0.0045 * twarp(p, 70.0, 3, uSeed + 18u));
     vec4 ha = cubeBicubic(uHydroA, p, uHydroSize);
     vec4 hb = texture(uHydroB, pc);
-    delta = ha.x;
+    delta = ha.x; landW = ha.w;
     lake = cubeBicubic(uHydroA, normalize(p + 0.0075 * twarp(p, 75.0, 3, uSeed + 20u) * 2.0 + 0.0025 * twarp(p, 240.0, 2, uSeed + 23u)), uHydroSize).yz;
     g.temperature = hb.x; g.moisture = hb.y; g.flow = hb.z; g.playa = hb.w;
     vec4 bs = cubeBicubic(uBaseSurf, p, uHydroSize);
@@ -1966,7 +1982,12 @@ void main() {
   if (uCont.w != 0.0) t.h -= uCont.w * smoothstep(0.5, 0.92, abs(p.y) + 0.12 * tfbm(g.q, 4.0, 4, 0.55, uSeed + 19u));
 
   if (uStage == 1) {
+#ifdef HAS_LANDFORMS
+    float noiseH = t.h;
+#endif
     t.h += delta - uSeaLevel;
+#ifdef HAS_LANDFORMS${LANDFORM_BLEND}
+#endif
     if (uMesa.w > 0.0) t.strata = max(t.strata, uMesa.w * smoothstep(1.0, 5.0, length(g.slope)) * smoothstep(0.004, 0.03, t.h));
     gullyErosion(g, t);
     glaciers(g, t);
@@ -1998,6 +2019,9 @@ void main() {
 }
 `;
 
+  /** landforms (uplift-built ranges and valleys, hydrology.js) are on for this spec */
+  T.landformsOn = (spec) => { const l = spec.hydrology.erosion && spec.hydrology.erosion.landforms; return !!(l && l.amount > 0); };
+
   /** Which elevation modules a spec needs (also used as shader #defines). Derived from the spec alone so the
    *  shaders can compile while the CPU layout is built. */
   T.elevationModules = function (spec) {
@@ -2016,6 +2040,7 @@ void main() {
       HAS_LAVA: !!tp.lava.enabled,
       HAS_DUNES: tp.dunes.coverage > 0,
       HAS_RIVERS: !!(spec.hydrology.enabled && spec.hydrology.rivers.enabled),
+      HAS_LANDFORMS: !!(spec.hydrology.enabled && T.landformsOn(spec)),
     };
   };
 
@@ -2063,6 +2088,10 @@ vec4 chainState(int l) { return texelFetch(uStateS, ivec3(ivec2(gl_FragCoord.xy)
   const PLATE_WARP = `
 #ifdef HAS_TEC_TEXTURE
 uniform float uPlateWarp;
+#endif
+#ifdef HAS_LANDFORMS
+uniform samplerCube uLand, uElevLow;
+uniform vec4 uLandform;
 #endif
 `;
   // geo-a: the warped direction, the plate fields, the latitude climate and the wind (the head of the old main)
@@ -2121,7 +2150,7 @@ void main() {
   oHeight = hb;
   oA = river;
   oB = vec4(bs.x, slope);
-  oC = vec4(delta, lake, 0.0);
+  oC = vec4(delta, lake, ha.w);   // w: weight of the river-built ranges
 }
 `;
   const STEP_LOAD = `
@@ -2136,14 +2165,14 @@ void main() {
   g.wind = G4.xyz;
   g.moisture = 0.5; g.flow = 0.0; g.playa = 0.0; g.river = vec4(0.0); g.hBase = 0.0; g.slope = vec3(0.0); g.seaLevel = 0.0;
   vec2 lake = vec2(0.0);
-  float delta = 0.0;
+  float delta = 0.0, landW = 0.0;
   if (uStage == 1) {
     g.seaLevel = uSeaLevel;
     vec4 G5 = chainGeo(5), G6 = chainGeo(6), G7 = chainGeo(7), G8 = chainGeo(8);
     g.temperature = G5.x; g.moisture = G5.y; g.flow = G5.z; g.playa = G5.w;
     g.river = G6;
     g.hBase = G7.x; g.slope = G7.yzw;
-    delta = G8.x; lake = G8.yz;
+    delta = G8.x; lake = G8.yz; landW = G8.w;
   }
   Terrain t;
   float cd;
@@ -2203,7 +2232,7 @@ void main() {
     if (m.HAS_CONVECTION) ops.push({ id: 'convection', code: 'convection(g, t);' });
     if (m.HAS_LAVA) ops.push({ id: 'lava', code: 'lavaCrust(g, t);' });
     ops.push({ id: 'polar', code: 'if (uCont.w != 0.0) t.h -= uCont.w * smoothstep(0.5, 0.92, abs(p.y) + 0.12 * tfbm(g.q, 4.0, 4, 0.55, uSeed + 19u));' });
-    ops.push({ id: 'gullies', final: true, code: `t.h += delta - uSeaLevel;
+    ops.push({ id: 'gullies', final: true, code: `${m.HAS_LANDFORMS ? 'float noiseH = t.h;\n    ' : ''}t.h += delta - uSeaLevel;${m.HAS_LANDFORMS ? LANDFORM_BLEND : ''}
     if (uMesa.w > 0.0) t.strata = max(t.strata, uMesa.w * smoothstep(1.0, 5.0, length(g.slope)) * smoothstep(0.004, 0.03, t.h));
     gullyErosion(g, t);` });
     ops.push({ id: 'glaciers', final: true, code: 'glaciers(g, t);' });
@@ -2237,7 +2266,7 @@ void main() {
     const last = { ...modules, ...defines };
     const ops = elevationOps(modules);
     // the size of every statement once inlined, from one analysis: each becomes a function of the context it uses
-    const probe = body + ops.map((op, i) => `void chainOp${i}(Geo g, Terrain t, float cd, vec2 lake, float delta, vec3 p) {\n${opCode(op)}}\n`).join('') + stepMain([], false, false);
+    const probe = body + ops.map((op, i) => `void chainOp${i}(Geo g, Terrain t, float cd, vec2 lake, float delta, float landW, vec3 p) {\n${opCode(op)}}\n`).join('') + stepMain([], false, false);
     const est = SC.estimate(SC.sourceOf(probe, scratch));
     const overhead = est.tokens;       // load, store and the helpers every step has
     const budget = Math.round(SC.BUDGET.max * 0.7);

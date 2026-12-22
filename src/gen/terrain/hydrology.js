@@ -347,13 +347,175 @@
       return A;
     }
 
+    // ---------------------------------------------------------------- landforms (uplift + stream power to steady state)
+    // The input relief only sets the large-scale envelope; ranges, valleys and crests are rebuilt by fluvial erosion
+    // of an uplift field (Cordonnier et al. 2016), solved to steady state in one upstream pass (Tzathas et al. 2024):
+    //   h(c) = h(receiver) + len * P(c) * max(A(c), Ac)^-m,  P = uplift / erodibility,
+    // below the channel-head area Ac the ground is a planar threshold hillslope.  The drainage network is recomputed on
+    // each new surface, coarse to fine, and P is calibrated so that the smoothed result keeps the smoothed input: the
+    // mountain belts stay where the plates put them, their inner structure comes from the river network.
+    function down2(gF, f, gC) {   // area average onto the grid of half the size (same face layout)
+      const N = gF.N, M = gC.N, out = new Float32Array(gC.n), w = new Float32Array(gC.n);
+      for (let fc = 0; fc < 6; fc++) for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+        const c = fc * N * N + j * N + i, d = fc * M * M + (j >> 1) * M + (i >> 1);
+        out[d] += f[c] * gF.area[c]; w[d] += gF.area[c];
+      }
+      for (let i = 0; i < gC.n; i++) out[i] /= w[i] || 1;
+      return out;
+    }
+    function up2(gC, f, gF) {   // bilinear onto the grid of twice the size; face-edge texels go through bilinear()
+      const out = new Float32Array(gF.n), d = [0, 0, 0], N = gF.N, M = gC.N;
+      for (let fc = 0; fc < 6; fc++) for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+        const c = fc * N * N + j * N + i;
+        const px = (i + 0.5) / 2 - 0.5, py = (j + 0.5) / 2 - 0.5;
+        if (px >= 0 && py >= 0 && px <= M - 1 && py <= M - 1) {
+          const x0 = Math.min(M - 2, Math.floor(px)), y0 = Math.min(M - 2, Math.floor(py)), fx = px - x0, fy = py - y0, b = fc * M * M;
+          out[c] = (f[b + y0 * M + x0] * (1 - fx) + f[b + y0 * M + x0 + 1] * fx) * (1 - fy) + (f[b + (y0 + 1) * M + x0] * (1 - fx) + f[b + (y0 + 1) * M + x0 + 1] * fx) * fy;
+        } else { d[0] = gF.dirs[c * 3]; d[1] = gF.dirs[c * 3 + 1]; d[2] = gF.dirs[c * 3 + 2]; out[c] = bilinear(gC, f, d); }
+      }
+      return out;
+    }
+    // wide Gaussian-like smoothing: blur on a grid `levels` halvings coarser, then back
+    function smoothWide(gs, f, levels, iters) {
+      let a = f;
+      for (let l = 0; l < levels; l++) a = down2(gs[l], a, gs[l + 1]);
+      blur(gs[levels], a, iters);
+      for (let l = levels; l > 0; l--) a = up2(gs[l], a, gs[l - 1]);
+      return a;
+    }
+    function landforms(g, h0, sea, isOutlet, rainW, p) {
+      const L = p.erosion.landforms, m = L.m;
+      // pyramid: g, g/2, ... down to >= 64 per face
+      const gs = [g];
+      while (gs[gs.length - 1].N % 2 === 0 && gs[gs.length - 1].N / 2 >= 64 && gs.length < 4) gs.push(grid(gs[gs.length - 1].N / 2));
+      const top = gs.length - 1, envLevel = Math.min(top, 2);
+      const envIters = Math.max(2, Math.round(L.envelope * Math.pow(gs[envLevel].N / 384, 2) * 16));
+      // fine-grid inputs and the envelope (smoothed land height above sea)
+      const Tf = new Float32Array(g.n);
+      for (let i = 0; i < g.n; i++) Tf[i] = isOutlet[i] ? 0 : Math.max(0, h0[i] - sea);
+      const T = smoothWide(gs, Tf, envLevel, envIters);
+      const lv = [{ g, h0, T, rain: rainW, out: isOutlet }];
+      for (let l = 1; l <= top; l++) {
+        const a = lv[l - 1], gl = gs[l];
+        const oc = down2(a.g, Float32Array.from(a.out), gl), out = new Uint8Array(gl.n);
+        for (let i = 0; i < gl.n; i++) out[i] = oc[i] > 0.5 ? 1 : 0;
+        lv.push({ g: gl, h0: down2(a.g, a.h0, gl), T: down2(a.g, a.T, gl), rain: down2(a.g, a.rain, gl), out });
+      }
+      // uneven uplift (smooth, ~300 km): divides wander and valleys capture each other instead of running side by side
+      const nl = Math.min(top, 1);
+      let tex = new Float32Array(gs[nl].n);
+      if (L.texture > 0) {
+        const gd = gs[nl].dirs;
+        for (let i = 0; i < gs[nl].n; i++) {
+          const x = gd[i * 3], y = gd[i * 3 + 1], z = gd[i * 3 + 2];
+          tex[i] = Math.exp(L.texture * (1.3 * fbm3(x * 9 * L.texScale, y * 9 * L.texScale, z * 9 * L.texScale, 2, p.seed + 601) + 0.7 * fbm3(x * 23 * L.texScale, y * 23 * L.texScale, z * 23 * L.texScale, 2, p.seed + 602)));
+        }
+      } else tex.fill(1);
+      const texAt = [];
+      texAt[nl] = tex;
+      for (let l = nl + 1; l <= top; l++) texAt[l] = down2(gs[l - 1], texAt[l - 1], gs[l]);
+      for (let l = nl - 1; l >= 0; l--) texAt[l] = up2(gs[l + 1], texAt[l + 1], gs[l]);
+      let P = null, hn = null, res = null;
+      for (let l = top; l >= 0; l--) {
+        const { g: gl, h0: hl, T: Tl, rain, out } = lv[l], n = gl.n;
+        const Ac = L.channel * (4 * Math.PI / g.n);     // channel heads in cells of the finest grid, also on coarse levels
+        const cellA = 4 * Math.PI / n;
+        if (!P) { P = new Float32Array(n); for (let i = 0; i < n; i++) P[i] = out[i] ? 0 : 0.02 * (Tl[i] + L.floor); }
+        else { P = up2(lv[l + 1].g, P, gl); hn = up2(lv[l + 1].g, hn, gl); }
+        const iters = l === top ? L.iterations : (l === 0 ? L.fine : L.mid);
+        let h = hn ? hn : Float32Array.from(hl);
+        if (hn) for (let i = 0; i < n; i++) if (out[i]) h[i] = hl[i];
+        const next = new Float32Array(n), ones = new Float32Array(n).fill(1);
+        for (let k = 0; k < iters; k++) {
+          const surf = k === 0 ? priorityFlood(gl, h, out, 1e-7) : h;
+          const r = receivers(gl, surf, out, p.seed + 31 * k + 7 * l);
+          const s = stackOrder(n, r.rec);
+          const A = accumulate(gl, s.order, s.count, r.rec, rain);
+          const Ag = accumulate(gl, s.order, s.count, r.rec, ones);
+          for (let q = 0; q < s.count; q++) {
+            const c = s.order[q], rc = r.rec[c];
+            if (out[c]) { next[c] = sea; continue; }
+            const a = Ag[c] >= Ac ? Math.max(A[c], Ac * 0.05) : Ac * L.hill * Math.max(0.05, A[c] / Math.max(Ag[c], cellA));
+            next[c] = next[rc] + r.len[c] * P[c] * texAt[l][c] * (m === 0.5 ? 1 / Math.sqrt(a) : Math.pow(a, -m));
+          }
+          // calibrate the uplift on the envelope scale
+          const last = l === 0 && k === iters - 1;
+          if (!last) {
+            const Bh = new Float32Array(n);
+            for (let i = 0; i < n; i++) Bh[i] = out[i] ? 0 : next[i] - sea;
+            const sm = smoothWide(gs.slice(l), Bh, Math.max(0, envLevel - l), Math.max(2, Math.round(envIters * Math.pow(4, Math.max(0, l - envLevel)))));
+            for (let i = 0; i < n; i++) {
+              if (out[i]) continue;
+              P[i] *= Math.pow(clamp((Tl[i] + 1e-4) / (sm[i] + 1e-4), 0.33, 3), L.gain);
+            }
+          }
+          h = Float32Array.from(next);
+          for (let i = 0; i < n; i++) if (out[i]) h[i] = hl[i];
+          res = { rec: r.rec, len: r.len, A, Ag, Ac, order: s.order, count: s.count };
+        }
+        hn = h;
+      }
+      const Pe = new Float32Array(P.length);
+      for (let i = 0; i < P.length; i++) Pe[i] = P[i] * texAt[0][i];
+      return Object.assign(res, { h: hn, P: Pe, T });
+    }
+
+    // Channel network of the landforms as segments for the GPU (min over cones around each channel):
+    // [ax,ay,az,ha, bx,by,bz,hb, Sa,Sb,wa,wb]  heights relative to sea, S = hillslope gradient (terrain units per
+    // radian), w = flat floor half-width (radians).  Node positions are smoothed along the network like the rivers.
+    function landformSegments(g, lf, sea, ref, isOutlet, mask, p) {
+      const n = g.n, L = p.erosion.landforms, { rec, A, Ag, Ac, P, h } = lf;
+      const cell = Math.sqrt(4 * Math.PI / n);
+      const chan = (i) => !isOutlet[i] && Ag[i] >= Ac;
+      const maxDonor = new Int32Array(n).fill(-1);
+      for (let i = 0; i < n; i++) { const r = rec[i]; if (r !== i && chan(i) && (maxDonor[r] < 0 || A[i] > A[maxDonor[r]])) maxDonor[r] = i; }
+      let pos = Float32Array.from(g.dirs);
+      for (let it = 0; it < L.smooth; it++) {
+        const nx = Float32Array.from(pos);
+        for (let i = 0; i < n; i++) {
+          if (!chan(i)) continue;
+          const r = rec[i], d = maxDonor[i];
+          if (r === i || d < 0 || isOutlet[r]) continue;
+          const x = 2 * pos[i * 3] + pos[r * 3] + pos[d * 3], y = 2 * pos[i * 3 + 1] + pos[r * 3 + 1] + pos[d * 3 + 1], z = 2 * pos[i * 3 + 2] + pos[r * 3 + 2] + pos[d * 3 + 2];
+          const l = Math.hypot(x, y, z); nx[i * 3] = x / l; nx[i * 3 + 1] = y / l; nx[i * 3 + 2] = z / l;
+        }
+        pos = nx;
+      }
+      // glacial valleys on cold ground: wider flat floors, steeper walls (a U instead of a V)
+      const ice = new Float32Array(n), dd = [0, 0, 0];
+      if (L.glacial > 0) for (let i = 0; i < n; i++) {
+        if (isOutlet[i] || !mask[i] || !(Ag[i] >= Ac)) continue;
+        dd[0] = g.dirs[i * 3]; dd[1] = g.dirs[i * 3 + 1]; dd[2] = g.dirs[i * 3 + 2];
+        ice[i] = L.glacial * sstep(3, -9, temperatureAt(p, dd, Math.max(0, h[i] - sea)));
+      }
+      const slope = (i) => P[i] * Math.pow(Ac * L.hill * Math.max(0.05, A[i] / Math.max(Ag[i], 1e-12)), -L.m) * (1 + 0.35 * ice[i]);
+      const floorW = (i) => L.valleyFloor * (1 + 1.6 * ice[i]) * cell * clamp(Math.log(Math.max(1, A[i] / Ac)) / Math.log(400), 0, 1.6);
+      const segs = [];
+      for (let i = 0; i < n; i++) {
+        if (isOutlet[i] || !mask[i]) continue;
+        const r = rec[i];
+        if (r === i) continue;
+        if (chan(i)) {
+          const o = isOutlet[r], b = o ? g.dirs : pos;
+          segs.push(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2], h[i] - ref, b[r * 3], b[r * 3 + 1], b[r * 3 + 2], (o ? sea : h[r]) - ref,
+            slope(i), o ? slope(i) : slope(r), floorW(i), o ? floorW(i) : floorW(r));
+        } else if (isOutlet[r]) {   // coast: a point at sea level
+          const x = g.dirs[r * 3], y = g.dirs[r * 3 + 1], z = g.dirs[r * 3 + 2];
+          segs.push(x, y, z, sea - ref, x, y, z, sea - ref, slope(i), slope(i), 0, 0);
+        }
+      }
+      return new Float32Array(segs);
+    }
+
     function defaults(params) {
       const p = params || {};
       return {
         seed: (p.seed | 0) || 1,
         oceanCoverage: p.oceanCoverage === undefined ? 0.65 : p.oceanCoverage,
         seaLevelBias: p.seaLevelBias || 0,
-        erosion: Object.assign({ iterations: 14, strength: 1, thermal: 3, talus: 14, deposition: 0.35, uplift: 1 }, p.erosion),
+        erosion: Object.assign({ iterations: 14, strength: 1, thermal: 3, talus: 14, deposition: 0.35, uplift: 1 }, p.erosion, {
+          landforms: p.erosion && p.erosion.landforms ? Object.assign({ amount: 1, iterations: 10, mid: 4, fine: 2, m: 0.5, envelope: 4, gain: 0.8, floor: 0.01, channel: 12, smooth: 2, hill: 0.25, valleyFloor: 0.6, lo: 0.02, hi: 0.12, reach: 7, refine: 2, maxGrid: 768, keepBasins: 1, keepRadius: 3, glacial: 1, texture: 0.4, texScale: 2, round: 0.7 }, p.erosion.landforms) : null,
+        }),
         rivers: Object.assign({ enabled: true, density: 1, minMoisture: 0.12, rainFloor: 0.08 }, p.rivers),
         lakes: Object.assign({ enabled: true }, p.lakes),
         climate: Object.assign({ tidallyLocked: false, substellar: [1, 0, 0], axialTilt: 0.4, equatorTemp: 28, poleTemp: -25, lapseRate: 38, humidity: 0.6, windStrength: 1, itczWidth: 11, orographic: 1, noise: 5 }, p.climate),
@@ -430,10 +592,67 @@
         }
         report(0.35 + 0.45 * ((it + 1) / iters));
       }
+      // landforms: uplands and ranges rebuilt from uplift by stream power (weight wL; lowlands keep the relief above)
+      let wL = null, landSegs = null, landReach = 0, landCell = 0, lakeZone = null, oldBasin = null;
+      if (landExists && E.landforms && E.landforms.amount > 0) {
+        const LF = E.landforms;
+        // optionally solved on a finer grid (coarse to fine continues one level up): finer valleys, same fields here
+        const R = LF.refine > 1 && N * 2 <= LF.maxGrid ? 2 : 1, gF = R > 1 ? grid(N * 2) : g;
+        let hF = h0, rainF = rainW, outF = isOutlet;
+        if (R > 1) {
+          hF = up2(g, h0, gF); rainF = up2(g, rainW, gF); outF = new Uint8Array(gF.n);
+          for (let i = 0; i < gF.n; i++) outF[i] = hF[i] < sea ? 1 : 0;
+        }
+        const lf = landforms(gF, hF, sea, outF, rainF, p);
+        const lh = R > 1 ? down2(gF, lf.h, g) : lf.h, lT = R > 1 ? down2(gF, lf.T, g) : lf.T;
+        wL = new Float32Array(n);
+        for (let i = 0; i < n; i++) wL[i] = isOutlet[i] ? 0 : LF.amount * sstep(LF.lo, LF.hi, lT[i]);
+        // closed basins of the relief above keep it, so their lakes and playas stay where they were
+        if (LF.keepBasins > 0) {
+          // every basin that can hold a lake or playa (the same size rule as below), grown by a few cells
+          const fl = priorityFlood(g, h, isOutlet, 2e-7), keep = new Uint8Array(n), seen = new Uint8Array(n), queue = new Int32Array(n);
+          const minCells = p.lakes.minCells !== undefined ? p.lakes.minCells : Math.max(1, Math.round((N / 128) * (N / 128)));
+          for (let i = 0; i < n; i++) {
+            if (seen[i] || isOutlet[i] || fl[i] - h[i] <= 1e-4) continue;
+            let head = 0, tail = 0, wet = 0, pan = 0; queue[tail++] = i; seen[i] = 1;
+            while (head < tail) {
+              const c = queue[head++], dep = fl[c] - h[c];
+              // the lake and playa rules used below: only basins that really show water or a salt pan are kept
+              if (dep > 0.006 && moisture[c] > 0.3) wet++;
+              if (clamp(dep / 0.012, 0, 1) * sstep(0.36, 0.14, moisture[c]) > 0.3) pan++;
+              for (let k = 0; k < 8; k++) { const m = g.nb[c * 8 + k]; if (!seen[m] && !isOutlet[m] && fl[m] - h[m] > 1e-4) { seen[m] = 1; queue[tail++] = m; } }
+            }
+            if ((wet && tail >= minCells && p.lakes.enabled && hasOcean) || (pan && tail >= minCells * 2)) for (let k = 0; k < tail; k++) keep[queue[k]] = 1;
+          }
+          // round, soft zones (a blur, not a square dilation): no hard-edged patches of the old relief
+          oldBasin = keep;
+          const bm = new Float32Array(n);
+          for (let i = 0; i < n; i++) bm[i] = keep[i];
+          blur(g, bm, LF.keepRadius * LF.keepRadius);
+          lakeZone = new Uint8Array(n);
+          for (let i = 0; i < n; i++) { wL[i] *= 1 - LF.keepBasins * sstep(0.01, 0.12, bm[i]); lakeZone[i] = bm[i] > 0.004 ? 1 : 0; }
+        }
+        for (let i = 0; i < n; i++) h[i] += wL[i] * (Math.max(lh[i], sea + 1e-5) - h[i]);
+        // blending two reliefs leaves hollows where neither had one: fill them (valley fill) so they drain instead of
+        // ponding as new lakes or salt pans; the basins kept above stay as they are
+        {
+          const fl = priorityFlood(g, h, isOutlet, 2e-7);
+          for (let i = 0; i < n; i++) if (!isOutlet[i] && wL[i] > 0.02 && !(oldBasin && oldBasin[i])) h[i] = fl[i];
+        }
+        let mask = Float32Array.from(wL);
+        blur(g, mask, LF.reach + 2);
+        if (R > 1) mask = up2(g, mask, gF);
+        for (let i = 0; i < mask.length; i++) mask[i] = mask[i] > 0.002 ? 1 : 0;
+        landSegs = landformSegments(gF, lf, sea, hasOcean ? sea : 0, outF, mask, p);
+        landReach = LF.reach * Math.sqrt(4 * Math.PI / gF.n); landCell = Math.sqrt(4 * Math.PI / gF.n);
+        if (R > 1) gridCache.delete(gF.N);   // ~280 MB at 768: not kept between bakes
+        if (input.lab) input.lab(lf, wL, landSegs, landReach);
+        report(0.8);
+      }
       // thermal erosion (talus)
       for (let t = 0; t < (landExists ? E.thermal : 0); t++) {
         for (let i = 0; i < n; i++) {
-          if (isOutlet[i]) continue;
+          if (isOutlet[i] || (wL && wL[i] > 0.5)) continue;
           let best = 0, bm = -1, bl = 1;
           for (let k = 0; k < 8; k++) {
             const m = g.nb[i * 8 + k], s = (h[i] - h[m]) / g.dist[i * 8 + k];
@@ -474,7 +693,9 @@
         if (depth > 1e-4) {
           if (basinSize[i] >= minLake * 2) playa[i] = clamp(depth / 0.012, 0, 1) * sstep(0.36, 0.14, moisture[i]);
           h[i] += depth * E.deposition * 0.6;
-          if (p.lakes.enabled && hasOcean && basinSize[i] >= minLake && filled[i] - h[i] > 0.006 && moisture[i] > 0.3) { lake[i] = filled[i] - sea; lakeCells++; }
+          // rebuilt ranges have no closed basins of their own: water only stands where the relief above had a basin
+          const lakeOk = !wL || wL[i] < 0.5 || (lakeZone && lakeZone[i]);
+          if (p.lakes.enabled && hasOcean && lakeOk && basinSize[i] >= minLake && filled[i] - h[i] > 0.006 && moisture[i] > 0.3) { lake[i] = filled[i] - sea; lakeCells++; }
         }
       }
       report(0.85);
@@ -508,6 +729,7 @@
       report(1);
       return {
         size: N, seaLevel: hasOcean ? sea : 0, datum: hasOcean ? 0 : datum, delta, lake, flow, temperature, moisture, playa, rivers,
+        landform: wL, landSegs, landReach, landCell,
         stats: { landFraction: land / asum, lakeFraction: lakeCells / n, meanTemperature: tsum / asum, riverSegments: segs.length / 8 },
       };
     }

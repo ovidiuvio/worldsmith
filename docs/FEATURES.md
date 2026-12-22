@@ -127,6 +127,7 @@ Defaults (`defaults.js`) describe an Earth analogue; "a..b" means randomised per
 |---|---|---|
 | `enabled` | false = no erosion, rivers or lakes (airless, ice, lava); climate still runs | true |
 | `erosion` | `{iterations 14, strength 1, thermal 3, talus 14, deposition 0.35, uplift 1}` | |
+| `erosion.landforms.amount` | river-built ranges (*River-built ranges* under Rivers): uplands get their valleys and crests from uplift cut by rivers instead of noise relief, 0–1. Adds about 2 seconds to a High bake here | 0 (alpine 1) |
 | `rivers.enabled` / `.density` / `.width` / `.depth` | network, channel threshold (0.2–3), drawn width, valley depth | true / 1 / 1 / 1 |
 | `rivers.liquid` | false = dry beds (also implies no lakes) | true |
 | `lakes.enabled` / `.polar` | lakes / restrict to high latitudes 0–1 (Titan) | true / 0 |
