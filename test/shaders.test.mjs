@@ -90,7 +90,7 @@ test('Passes.terrestrialPlan produces minimal valid orbit and closeup plans for 
     assert.equal(high.orbitDefines.CLOSEUP, undefined, `${t.id}: orbit plan never includes CLOSEUP`);
     if (high.needCloseup) {
       assert.equal(high.closeupDefines.CLOSEUP, 1);
-      assert.ok([0, 1, 2, 3].includes(high.closeupDefines.CLOSE_KIND), `${t.id}: valid CLOSE_KIND`);
+      assert.ok([0, 1, 2, 3, 4].includes(high.closeupDefines.CLOSE_KIND), `${t.id}: valid CLOSE_KIND`);
     } else {
       assert.equal(high.closeupDefines, null);
     }

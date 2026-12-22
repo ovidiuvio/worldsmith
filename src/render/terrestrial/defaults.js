@@ -335,8 +335,11 @@
   // tonemapper exposure: dark ocean worlds are opened up; bright dry ground would wash out at the same setting
   const EXPOSURE = { ocean: 1.34, dry: 1.14, airless: 1.1 };
   // close range landforms are tuned on these types; the switch is a render parameter (shading.closeup)
-  const CLOSE_TYPES = new Set(['barren', 'desert', 'arid', 'badlands', 'alpine', 'highland', 'steppes', 'terran', 'continental']);
+  const SNOW_TYPES = new Set(['glacial', 'arctic']);              // white frozen land under air: the snow and ice material
+  const CLOSE_TYPES = new Set(['barren', 'desert', 'arid', 'badlands', 'alpine', 'highland', 'steppes', 'terran', 'continental',
+    'dune', ...SNOW_TYPES]);
   WS.CLOSE_TYPES = CLOSE_TYPES;     // the one shared list, read by renderer.js and ui/controls/terrestrial.js
+  WS.SNOW_TYPES = SNOW_TYPES;
   // second round close-up detail: all parts on by default; set a part to false to fall back for that part only
   WS.closeR2 = { mid: true, dunes: true, litho: true, types: true, extra: true };
 
