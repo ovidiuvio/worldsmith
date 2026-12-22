@@ -230,7 +230,7 @@
       },
       hydrology: {
         enabled: true,
-        erosion: { iterations: 16, strength: 1.2, thermal: 4, talus: 16, deposition: 0.3, uplift: 1.2 },
+        erosion: { iterations: 16, strength: 1.2, thermal: 4, talus: 16, deposition: 0.3, uplift: 1.2, landforms: { amount: 1, glacial: 1, round: 0.4, texture: 0.9 } },
         rivers: { enabled: true, density: rng.range(1.6, 2.0), width: 0.7, depth: 1.2, liquid: true },
         lakes: { enabled: true, polar: 0.05 }, seaLevelBias: rng.range(-0.16, -0.10),
       },

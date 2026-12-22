@@ -323,9 +323,12 @@ void main() { o = texelFetch(uSrc, ivec2(gl_FragCoord.xy) + uOffset, 0); }`;
       const widthRef = Number.isFinite(rp.widthRef) && rp.widthRef > 0 ? rp.widthRef : rp.width;
       const riverU = { uWidthScale: rp.width, uValleyScale: 1 + 1.6 * WS.core.math.clamp(canyon, 0, 1.5), uFootScale: widthRef > 0 ? rp.width / widthRef : 1 };
       const rivers = climate.out.rivers && climate.out.rivers.length ? T.refineRivers(climate.out.rivers) : null;
+      // landform cube: whole-planet input like the hydrology fields (the cube bake samples the same 2048 cube)
+      const land = shared.modules.HAS_LANDFORMS ? await this.landform(climate, refSize) : null;
+      this.check();
       const elevBase = Object.assign(this.elevationUniforms(shared, 1, N, climate), {
         uSeaLevel: climate.seaLevel, uHydroSize: climate.H, uHydroA: climate.hydroA, uHydroB: climate.hydroB, uBaseSurf: climate.base,
-      });
+      }, land ? land.uniforms : null);
 
       // ---- reference stage at min(N, 6144): river cube, height range, geology drivers
       let riverFar = null, geo = null, range = null;
@@ -340,7 +343,7 @@ void main() { o = texelFetch(uSrc, ivec2(gl_FragCoord.xy) + uOffset, 0); }`;
         const h32 = this.cube('r32f', refSize);
         const u = Object.assign(this.elevationUniforms(shared, 1, refSize, climate), {
           uSeaLevel: climate.seaLevel, uHydroSize: climate.H, uHydroA: climate.hydroA, uHydroB: climate.hydroB, uBaseSurf: climate.base, uRiver: riverFar,
-        });
+        }, land ? land.uniforms : null);
         await this.bake(this.programs.elevation, [h32, null, null, null, null, null], u, { cost: 3.2, tile: 256 });
         this.check();
         this.mark(`reference${refSize}`);
