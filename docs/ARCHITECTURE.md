@@ -290,7 +290,10 @@ film.at(40);  // { yaw, pitch, dist, aim, roll, fov, sun: {az, el} | null, ts, e
   first seconds lit; with the world's own lighting nearly nothing is turned (a star straight above or below cannot be faced by turning,
   and is left alone). `test/cinema.test.mjs` checks every world type under four lightings.
 * A **pattern** is a list of steps `{shot, seconds, opts}` (Grand tour, Slow orbit, Descent, Flyby, Terminator, Phases, Polar
-  survey, Time-lapse). The same world and pattern give the same film (the seed picks directions); another world, another film.
+  survey, Time-lapse, and Nebula for a sky with a nebula). The same world and pattern give the same film (the seed picks directions); another world, another film.
+  Nebula is the one that looks past the world: its `gaze` shot turns the view towards `context({heart})`, the direction the sky's
+  layout gives for its main nebula (`layout.hero`), from well outside the wide framing, and never so far that the world leaves the
+  picture (`context({aspect})`: the window or the film's own size).
 * The camera (`src/core/camera.js`) takes `place({yaw, pitch, distance, target, fov, roll, look})`: `roll` banks the picture,
   `look` aims at a point other than the orbit target; `camera.directed` tells the engine that the motion is scripted (it is then
   treated like a gliding camera by the motion governor). `engine.settings.fade` (0..1) multiplies the exposure: a film opens and

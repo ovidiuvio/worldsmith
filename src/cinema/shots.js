@@ -116,6 +116,8 @@
       center: config.target ? [...config.target] : [0, 0, 0],
       yaw0: lit ? openingYaw(config.yaw ?? 0, pitch0, sun0) : config.yaw ?? 0, pitch0,
       sun0,
+      heart: env.heart ? v3.normalize([...env.heart]) : null, // the direction of the nebula's heart in this sky; null: none to look at
+      aspect: env.aspect > 0 ? env.aspect : 16 / 9,           // width over height of the picture the film is drawn in
       spin: Math.abs(display.rotationSpeed ?? 0.008), locked: !!display.tidallyLocked,
       system, time: env.time ?? 0, rate: env.rate ?? 1,
     };
@@ -223,7 +225,7 @@
   // Skim: just above the surface, travelling along a great circle with the camera looking ahead and down. At first
   // only ground is in the picture; as the camera tilts up the curved horizon, the atmosphere and the stars appear.
   shot('skim', {
-    name: 'Horizon skim', needs: 'globe', seconds: 16,
+    name: 'Horizon skim', needs: 'globe', seconds: 16, aim: true,
     fallback: { shot: 'orbit', opts: { distance: 'close', rate: 5 } },
     build(ctx, rng, { seconds, dir, prev, rate = 2.4 }) {
       const alt0 = ctx.low - ctx.s;
@@ -396,6 +398,39 @@
     },
   });
 
+  // Gaze: the sky is the subject. The camera stays off, so the world is small, and looks past it: its view is turned from the
+  // world towards the heart of the nebula by `look` (0..1), but never so far that any of the world leaves the picture, wide or
+  // tall. It circles one way, so the planet drifts across the light.
+  // `pitch` (degrees), `reach` (times the wide framing's height) and `zoom` (times the lens) are where the shot ends.
+  const EDGE = 0.8;          // the world stays inside this share of the picture, from its middle to its edge
+  shot('gaze', {
+    name: 'Nebula', aim: true, label: (ctx, o) => (o && o.title) || 'Nebula',
+    build(ctx, rng, { seconds, dir, prev, rate = 1.4, pitch = 8, reach = 1.9, look = 0.6, zoom = 1.4 }) {
+      const heart = ctx.heart || v3.fromAzEl(ctx.yaw0 + Math.PI - 0.42, 0.05); // (no nebula recorded: where a sky's heart usually hangs)
+      // the film opens with the heart a little to one side of the world, on the side the circling brings it back from
+      const y0 = start(ctx, prev, 'yaw', Math.atan2(heart[0], heart[2]) - Math.PI - dir * 34 * DEG);
+      const lift = ctx.globe ? 0 : ctx.pitch0 - 0.16; // a ring or a swarm is seen from the height its own default view takes
+      const p0 = start(ctx, prev, 'pitch', 16 * DEG + lift), p1 = pitch * DEG + lift;
+      const high = (k) => Math.min((ctx.wide - ctx.s) * k, (ctx.M - ctx.s) * 0.9);
+      const a0 = prev ? prev.dist - ctx.s : high(2.8), a1 = high(reach);
+      const k0 = start(ctx, prev, 'gaze', 0.45);
+      const f0 = prev ? prev.fov : ctx.fov * 1.25, f1 = Math.min(ctx.fov * zoom, 80);
+      return (u) => {
+        const e = smooth(u), yaw = y0 + dir * rate * DEG * u * seconds, p = mix(p0, p1, e), gaze = mix(k0, look, e);
+        const dist = ctx.s + logMix(a0, a1, e), fov = mix(f0, f1, e), out = v3.fromAzEl(yaw, p); // out: from the world to the camera
+        const world = v3.scale(out, -1), right = v3.normalize(v3.cross(world, [0, 1, 0])), over = v3.cross(right, world);
+        // how far the view may turn that way: an ellipse, as wide and as tall as the picture leaves room for the world
+        const tall = (fov / 2) * DEG, wide = Math.atan(Math.tan(tall) * ctx.aspect), size = Math.asin(Math.min(1, ctx.s / dist));
+        const way = Math.atan2(v3.dot(heart, over), v3.dot(heart, right));
+        const room = 1 / Math.hypot(Math.cos(way) / Math.max(EDGE * wide - size, 0.02), Math.sin(way) / Math.max(EDGE * tall - size, 0.02));
+        const apart = Math.acos(clamp(v3.dot(world, heart), -1, 1));
+        const turn = room * Math.tanh((gaze * apart) / room), t = apart > 1e-4 ? turn / apart : 0; // eased, never reaching the limit
+        const view = apart > 1e-4 ? v3.add(v3.scale(world, Math.sin((1 - t) * apart)), v3.scale(heart, Math.sin(t * apart))) : world;
+        return pose(ctx, { yaw, pitch: p, dist, aim: v3.add(v3.scale(out, dist), v3.scale(v3.normalize(view), dist)), fov, gaze, energy: 0.36 });
+      };
+    },
+  });
+
   // Departure: the camera backs away until the world is a small bright disc again.
   shot('departure', {
     name: 'Departure', seconds: 12,
@@ -423,6 +458,16 @@
       id: 'orbit', name: 'Slow orbit', mood: 'Calm, made to loop',
       blurb: 'A long unhurried circle around the world, leaning slowly and creeping closer. It begins and ends far away, so it loops cleanly.',
       steps: [step('arrival', 10), step('orbit', 46, { rate: 3.2 }), step('departure', 10)],
+    },
+    {
+      id: 'nebula', name: 'Nebula', mood: 'The cloud around the world', rigFromView: true, offer: (ctx) => !!ctx.heart,
+      blurb: 'The world stays small while the nebula fills the picture: the planet drifts past its heart, the view lifts into the cloud above and lets go.',
+      steps: [
+        step('gaze', 16, { title: 'Approach', pitch: 12, reach: 1.9 }),
+        step('gaze', 26, { title: 'Past the heart', pitch: 4, reach: 1.6, look: 0.62, zoom: 1.45 }),
+        step('gaze', 18, { title: 'Into the cloud', rate: 1, pitch: 26, reach: 1.9, look: 0.76, zoom: 1.5 }),
+        step('gaze', 14, { title: 'Drift away', rate: 0.8, pitch: 10, reach: 2.7, look: 0.34, zoom: 1.3 }),
+      ],
     },
     {
       id: 'descent', name: 'Descent', mood: 'From space to the ground',
@@ -551,7 +596,7 @@
       const prior = parts[parts.length - 1];
       const build = (from) => def.build(ctx, rng.fork(`${index}:${def.id}`), { seconds, dir, prev: from, t0: t, before: prior && prior.fn, beforeSeconds: prior && prior.seconds, index, ...sopts });
       let fn = build(prev);
-      if (index === 0) ctx.rigYaw = fn(0).yaw; // the film opens in the viewer's own lighting
+      if (index === 0 && !pattern.rigFromView) ctx.rigYaw = fn(0).yaw; // the film opens in the viewer's own lighting (rigFromView: the star stands to the camera as in the default view, wherever the film opens)
       const before = prior;
       if (before && prev) {
         // The new shot starts where the last one ended, but not at its speed. Fading from one to the other over G seconds, the
@@ -588,7 +633,7 @@
 
     // only a film that moves the star or looks off-centre takes those over from the viewer
     const withSun = ctx.lit && (ctx.rig || shots.some((x) => x.id === 'phases' || x.id === 'terminator'));
-    const withAim = shots.some((x) => x.id === 'skim');
+    const withAim = shots.some((x) => SHOTS[x.id]?.aim);
     const find = (x) => {
       let lo = 0, hi = parts.length - 1;
       while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (parts[mid].t0 <= x) lo = mid; else hi = mid - 1; }

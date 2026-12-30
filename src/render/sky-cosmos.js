@@ -163,6 +163,7 @@ void main() {
     }
     return {
       uniforms, cost, meter, description, starSeed: rng.fork('stars').int(1, 0x3fffffff) >>> 0,
+      hero: shared.hero ? shared.hero.dir : null,   // the direction of the main nebula, if there is one (the films look at it)
       key: JSON.stringify([seed, description.kind, mask, quality, +yaw.toFixed(4), +pitch.toFixed(4), description.intent, keys]),
     };
   }

@@ -23,7 +23,7 @@ The default sky is the classic one, which builds quickly on every computer. **Tu
 ## Cinematic mode and music
 
 The **Cinema** tab (key `C`) directs the camera along *observation patterns*: Grand tour, Slow orbit, Descent, Flyby,
-Terminator, Phases, Polar survey and Time-lapse. Each is a chain of shots (arrival from deep space, orbit, dive, a low skim
+Terminator, Phases, Polar survey and Time-lapse, and **Nebula** for skies with a nebula: the camera stays out, and the planet, always whole in the picture, drifts past the nebula's heart. Each is a chain of shots (arrival from deep space, orbit, dive, a low skim
 along the horizon, a hyperbolic flyby, a polar pass, a full cycle of the star's light, a time-lapse, ascent, departure) that
 flow into one another without a stop or a step back. The same world and pattern always give the same film; another world gives
 another. A film opens on the lit side of the world: if the star as you have it (the Crescent view, a sun set by hand) would leave the first

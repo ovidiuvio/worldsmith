@@ -301,9 +301,36 @@ test('worlds without a globe still get every pattern', () => {
     assert.equal(ctx.globe, false, id);
     for (const p of WS.cinema.PATTERNS) {
       const film = WS.cinema.compile(p.id, ctx);
-      assert.ok(!film.withAim && !film.withSun, `${id} ${p.id}: only plain orbit shots`);
+      const gazes = film.shots.some((s) => s.id === 'gaze'); // (the nebula film looks past the world at the sky, whatever the world is)
+      assert.ok((gazes || !film.withAim) && !film.withSun, `${id} ${p.id}: only plain orbit shots`);
     }
   }
 });
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+
+test('the nebula film is for a sky with a nebula: it stays off, keeps the whole world in the picture and looks at the heart', () => {
+  const heart = v3.normalize([0.5, 0.15, -0.8]);
+  for (const seed of SEEDS) {
+    const { ctx: bare, config, spec } = worldOf('terran', seed);
+    assert.equal(WS.cinema.offers('nebula', bare), false, 'no nebula, no nebula film');
+    for (const aspect of [16 / 9, 1, 0.6]) { // a wide screen, a square window, a tall one
+      const ctx = WS.cinema.context({ config, spec, heart, aspect });
+      assert.equal(WS.cinema.offers('nebula', ctx), true);
+      const film = WS.cinema.compile('nebula', ctx);
+      assert.ok(film.withAim, 'it looks past the world');
+      const last = film.shots[film.shots.length - 1];
+      for (const { t, p } of sample(film, 0.25)) {
+        const at = `#${seed} ${aspect.toFixed(2)} at ${t.toFixed(1)} s`;
+        assert.ok(p.dist - ctx.s > (ctx.wide - ctx.s) * 1.3, `${at}: it stays off`);
+        const eye = v3.scale(v3.fromAzEl(p.yaw, p.pitch), p.dist), way = v3.normalize(v3.sub(p.aim || [0, 0, 0], eye));
+        const right = v3.normalize(v3.cross(way, [0, 1, 0])), over = v3.cross(right, way);
+        const tall = (p.fov / 2) * DEG, wide = Math.atan(Math.tan(tall) * aspect), size = Math.asin(ctx.s / p.dist);
+        const off = (d) => ({ x: Math.atan(v3.dot(d, right) / v3.dot(d, way)), y: Math.atan(v3.dot(d, over) / v3.dot(d, way)) });
+        const world = off(v3.normalize(v3.scale(eye, -1)));
+        assert.ok(Math.abs(world.x) + size < wide && Math.abs(world.y) + size < tall, `${at}: all of the world is in the picture`);
+        if (aspect > 1.5 && t < last.t0) assert.ok(Math.acos(v3.dot(way, heart)) < wide, `${at}: the heart is in a wide picture`);
+      }
+    }
+  }
+});

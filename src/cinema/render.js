@@ -68,7 +68,7 @@
    * `group` orders them for a help text.
    */
   const RENDER_PARAMS = [
-    { group: 'film', name: 'pattern', type: 'string', default: null, doc: 'The observation pattern (WS.cinema.PATTERNS): grand, orbit, descent, flyby, terminator, phases, polar, timelapse. Default: the one chosen in the Cinema tab.' },
+    { group: 'film', name: 'pattern', type: 'string', default: null, doc: 'The observation pattern (WS.cinema.PATTERNS): grand, orbit, nebula (skies with a nebula), descent, flyby, terminator, phases, polar, timelapse. Default: the one chosen in the Cinema tab.' },
     { group: 'film', name: 'pace', type: 'number | "fit"', default: 1, min: 0.4, max: 2.5, doc: 'How slowly the shots play (1 = as designed, above 1 slower). "fit" sets the pace so that the film, and its closing credits, last as long as the music (a file track, or fitSeconds).' },
     { group: 'film', name: 'fitSeconds', type: 'number', default: null, min: 5, max: 3600, doc: 'With pace "fit" and a music track that has no length of its own: the length to fit the film to.' },
     { group: 'film', name: 'variation', type: 'integer', default: 0, min: 0, max: 9999, doc: 'The take. The same world, pattern and take give the same film; another take, other directions.' },
