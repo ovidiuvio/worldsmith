@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { loadGenerator } from '../tools/spec-loader.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const WS = loadGenerator(ROOT, /^src\/(core\/(gl|shader-cost)|gen\/terrain\/(shaders-(surface|elevation|clouds)|cloud-systems)|render\/(sky-(cosmos|galaxy|nebula|stars|lens)|sky|system|terrestrial\/(closeup|renderer)))\.js$/);
+const WS = loadGenerator(ROOT, /^src\/(core\/(gl|shader-cost)|gen\/terrain\/(shaders-(surface|elevation|clouds)|cloud-systems)|render\/(sky-(cosmos|galaxy|nebula|cloud|stars|lens)|sky|system|terrestrial\/(closeup|renderer)))\.js$/);
 const { terrain: T } = WS.gen;
 const SC = WS.core.shaderCost, R = WS.render, Passes = WS.core.Passes;
 const BUDGET = SC.BUDGET.max;

@@ -86,6 +86,11 @@ Every world has a *Sky* group (id `sky`, order 67: after *Aurora*, before *Compa
 *Milky Way light*, *Nebula light*, *Stars*, *Wonder* and *Sky seed*. *Milky Way light*, *Nebula light* and *Wonder* are
 cosmos-only and are hidden for the classic sky.
 
+While the sky is one of the raymarched nebulas, a second group with the nebula's name follows it (id `nebula`, order 67.5): the
+colours of its lights and shadows, *Distance* (from deep inside it to far off), sliders for the amount and size of the dust, its turbulence, edges, streaks, wisps, folds and
+glow, and where the bright heart stands, with the buttons *Surprise me* (a random nebula) and *New cloud* (another of the same
+kind, keeping your settings). None of them is touched by the world's own *Surprise me*.
+
 ## Selecting a body by clicking it (`src/ui/pick.js`, `src/ui/selection.js`)
 One selection lives in the app (`WS.app.selection`: `null`, `{kind: 'giant'}`, `{kind: 'swarm'}` or `{kind: 'moon' | 'sibling' | 'own', index}`;
 `select(sel)` changes it and emits `'selection'`). `null` is the normal panel: the world you are on is the main body, so clicking it, clicking empty space

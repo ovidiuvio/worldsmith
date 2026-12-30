@@ -66,13 +66,13 @@ const finite = (v) => (typeof v === 'number' ? Number.isFinite(v) : Array.isArra
 /** a world of one type whose sky seed is `seed` (choose() and describe() read only the type and that seed) */
 const world = (type = 'terran', seed = 1, sky = {}) => { const s = WS.gen.createSpec(type, 3); Object.assign(s.sky, { seed }, sky); return s; };
 
-test('the vistas: unique kebab-case ids, a label and a blurb, a positive weight, recipes for the four modules only', () => {
+test('the vistas: unique kebab-case ids, a label and a blurb, a weight (0: by name only), recipes for the four modules only', () => {
   assert.ok(IDS.length >= 10 && IDS.includes('milky-way'));
   assert.equal(new Set(IDS).size, IDS.length, 'ids are unique');
   for (const k of K.KINDS) {
     assert.match(k.id, /^[a-z]+(-[a-z]+)*$/);
     assert.ok(k.label && k.blurb, `${k.id}: label and blurb`);
-    assert.ok(Number.isFinite(k.weight) && k.weight > 0, `${k.id}: weight`);
+    assert.ok(Number.isFinite(k.weight) && (k.id.startsWith('cloud-') ? k.weight === 0 : k.weight > 0), `${k.id}: weight`);
     for (const m of Object.keys(k.intent)) assert.ok(K.LAYERS.includes(m), `${k.id}: ${m} is a module`);
   }
 });
@@ -88,7 +88,7 @@ test('choose(): deterministic, follows the seed and the type of the world, and a
   assert.equal(K.choose(world('terran', 77)), K.choose(plain(world('terran', 77))));
   const w = world('terran'), seen = new Set();
   for (let s = 1; s <= 3000; s++) { w.sky.seed = s; seen.add(K.choose(w)); }
-  for (const id of IDS) assert.ok(seen.has(id), `${id} is drawn`);
+  for (const k of K.KINDS) assert.equal(seen.has(k.id), k.weight > 0, `${k.id}: drawn if it has a weight, never if it has none`);
   assert.ok([...seen].every((id) => IDS.includes(id)));
   const mw = share('terran', ['milky-way']);
   assert.ok(mw > 0.15 && mw < 0.45, `the Milky Way is the common sky, not the only one (${mw})`);
@@ -130,4 +130,34 @@ test('the overlay of spec.sky.cosmos wins key by key over a value a vista drew, 
   assert.equal(d.intent.nebula.hero, 'pillars', 'the rest of the recipe stays');
   same(d.layers, ['galaxy', 'stars']);
   same(Object.keys(d.intent).sort(), ['galaxy', 'lens', 'nebula', 'stars']);
+});
+
+// ---- the great clouds (raymarched) ----------------------------------------------------------------------------------
+test('every cloud vista names a cloud that is written down, stands its fire beside the world and leaves no nebula', () => {
+  const clouds = K.KINDS.filter((k) => k.id.startsWith('cloud-'));
+  assert.deepEqual(plain(clouds.map((k) => k.id.slice(6))).sort(), plain(Object.keys(K.CLOUDS)).sort());
+  for (const k of clouds) for (let s = 1; s <= 10; s++) {
+    const d = K.describe(world('terran', s * 7919, { kind: k.id })), N = d.intent.nebula;
+    assert.equal(N.cloud, k.id.slice(6));
+    assert.ok(Math.abs(N.cloudAt[0]) > 0.3 && Math.abs(N.cloudAt[0]) < 0.6, `${k.id}: beside the disc`);
+    assert.ok(N.cloudAt[0] * d.intent.galaxy.centre[0] < 0, `${k.id}: the heart of the band on the other side`);
+    assert.equal(N.hero, 'none');
+    assert.equal(N.extra, 0);
+  }
+});
+
+test('cloudRecipe(): the cloud as written, or another of its kind: deterministic, finite, and only what may differ does', () => {
+  const rng = (seed) => WS.core.rng.create(seed).fork('cloud');
+  for (const id of Object.keys(K.CLOUDS)) {
+    const own = K.cloudRecipe(id, rng(1), false), other = K.cloudRecipe(id, rng(1));
+    assert.deepEqual(plain(own), plain(K.CLOUDS[id]), `${id}: as written`);
+    assert.deepEqual(plain(other), plain(K.cloudRecipe(id, rng(1))), `${id}: deterministic`);
+    assert.notDeepEqual(plain(other.origin), plain(K.cloudRecipe(id, rng(2)).origin), `${id}: another seed, another cloud`);
+    assert.ok(finite(other) && other.lamps.length === 3 && other.openings.length === 3);
+    for (const key of ['grain', 'bends', 'shapes', 'skin', 'soft', 'amount', 'ball', 'edge', 'swallow']) assert.deepEqual(plain(other[key]), plain(K.CLOUDS[id][key]), `${id}: ${key}`);
+    const reach = (l) => Math.hypot(...l.at);
+    for (let i = 0; i < 3; i++) assert.ok(Math.abs(reach(other.lamps[i]) - reach(own.lamps[i])) < 1e-9, `${id}: fire ${i} keeps its distance`);
+    assert.ok(Math.abs(Math.hypot(...other.openings[0].slice(0, 3)) - 1) < 1e-4, `${id}: the opening is still a direction`);
+  }
+  assert.equal(K.cloudRecipe('nope', rng(1)), null);
 });

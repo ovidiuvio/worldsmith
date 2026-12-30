@@ -950,6 +950,9 @@ void skyNebulaLayer(SkyRay r, inout SkyAcc a) {
 
   function layout(ctx) {
     const { rng, intent, view } = ctx;
+    // a great cloud takes the place of every nebula here: it is marched in a pass of its own (src/render/sky-cloud.js)
+    const cloud = intent.cloud && !intent.off && WS.render.skyCloud && WS.render.skyCloud.layout(ctx);
+    if (cloud) return cloud;
     const bright = intent.brightness ?? 1;
     // exposure and saturation of everything a nebula emits: the sky is a backdrop, and the planet the brightest, most saturated thing in it
     const tone = [clamp(intent.exposure ?? 0.62, 0, 3), clamp(intent.saturation ?? 0.9, 0, 2)];

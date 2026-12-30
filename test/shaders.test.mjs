@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { loadGenerator } from '../tools/spec-loader.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const WS = loadGenerator(ROOT, /^src\/render\/(sky-(cosmos|galaxy|nebula|stars|lens)|sky|system|terrestrial\/(closeup|renderer))\.js$/);
+const WS = loadGenerator(ROOT, /^src\/render\/(sky-(cosmos|galaxy|nebula|cloud|stars|lens)|sky|system|terrestrial\/(closeup|renderer))\.js$/);
 const Passes = WS.core.Passes;
 
 function evalCond(expr, defs) {

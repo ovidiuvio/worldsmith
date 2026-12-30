@@ -85,10 +85,12 @@ void main() {
     const chunk = id === 'galaxy' ? '#include "skygalaxy"'
       : id === 'nebula' ? '#include "skynebula"'
       : id === 'stars' ? '#include "skystarsbake"'
+      : id === 'cloud' ? '#include "skycloud"'
       : '';
     const call = id === 'galaxy' ? 'skyGalaxyLayer(r, a);'
       : id === 'nebula' ? 'skyNebulaLayer(r, a);'
       : id === 'stars' ? 'skyStarsBake(r, a);'
+      : id === 'cloud' ? 'skyCloudLayer(r, a);'
       : id === 'lens' ? 'if (mag <= 0.0) { a.L = vec3(0.0); a.dens = 0.0; }\n  skyLensBake(d0, r, a);'
       : '';
     return `
@@ -149,7 +151,7 @@ void main() {
     for (const id of description.layers) mask |= BIT[id] || 0;
     const uniforms = { uSeed: rng.fork('noise').int(1, 0x3fffffff) >>> 0, uLayers: mask };
     const keys = {};
-    let cost = 3;
+    let cost = 3, meter = null;
     for (const id of ORDER) {
       const m = mods[id];
       if (!m || !m.layout) continue;
@@ -157,9 +159,10 @@ void main() {
       Object.assign(uniforms, out.uniforms || {});
       keys[id] = out.key === undefined ? null : out.key;
       if (out.cost > cost) cost = out.cost;
+      if (out.meter) meter = out.meter;
     }
     return {
-      uniforms, cost, description, starSeed: rng.fork('stars').int(1, 0x3fffffff) >>> 0,
+      uniforms, cost, meter, description, starSeed: rng.fork('stars').int(1, 0x3fffffff) >>> 0,
       key: JSON.stringify([seed, description.kind, mask, quality, +yaw.toFixed(4), +pitch.toFixed(4), description.intent, keys]),
     };
   }

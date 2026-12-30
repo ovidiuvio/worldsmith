@@ -321,15 +321,20 @@ void main() {
       this.issuedAt = 0;
       this.done = 0;
     }
-    /** run: () => void issuing GL commands. opts: {cost=1, owner, barrier=false} */
-    push(run, { cost = 1, owner = null, barrier = false } = {}) {
-      this.tasks.push({ run, cost, owner, barrier });
+    /** run: () => void issuing GL commands. opts: {cost=1, owner, barrier=false, idle=false: it waits behind every task that is not} */
+    push(run, { cost = 1, owner = null, barrier = false, idle = false } = {}) {
+      const i = idle ? -1 : this.tasks.findIndex((t) => t.idle);
+      this.tasks.splice(i < 0 ? this.tasks.length : i, 0, { run, cost, owner, barrier, idle });
     }
     clear(owner) {
       this.tasks = owner ? this.tasks.filter((t) => t.owner !== owner) : [];
     }
     pending(owner) {
       return owner ? this.tasks.reduce((n, t) => n + (t.owner === owner ? 1 : 0), 0) : this.tasks.length;
+    }
+    /** is anything queued that someone waits for (not only idle work)? */
+    urgent() {
+      return this.tasks.some((t) => !t.idle);
     }
     /** call once per animation frame */
     pump() {
@@ -346,7 +351,8 @@ void main() {
       }
       if (!this.tasks.length) { this.budget = Math.min(this.budget, 4); return false; }   // the next bake starts gently
       let cost = 0;
-      while (this.tasks.length && (cost === 0 || cost + this.tasks[0].cost <= this.budget)) {
+      // idle work keeps its batches small, so that the picture stays smooth while it goes on
+      while (this.tasks.length && (cost === 0 || cost + this.tasks[0].cost <= (this.tasks[0].idle ? Math.min(this.budget, 8) : this.budget))) {
         const t = this.tasks.shift();
         let failed = null;
         try { t.run(); } catch (e) { failed = e; }

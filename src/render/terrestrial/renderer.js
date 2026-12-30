@@ -1435,6 +1435,7 @@ uniform vec3 uSunObj;
 uniform int uAtmoSteps, uCloudSteps;
 uniform float uTop, uAerial, uHasLights, uHasEmissive;
 uniform vec3 uLimbArt;         // x limb brightening, y aerial perspective reached at the limb, z extra forward scattering
+uniform float uSkySoft;        // 1 over a bright sky (a great cloud): the air lets it through more evenly than physics would
 uniform vec3 uCloudColor, uHighColor;
 uniform vec2 uCloudStyle;      // x brightness, y 1 for a planet wide overcast deck
 uniform float uCloseCloud;
@@ -1826,7 +1827,13 @@ void main() {
   Lair = atmoLimbTint(Lair, vec4(limb.tint.rgb, limb.tint.a * (1.0 - onDisc)));
   vec3 Tsurf = pow(T, vec3(mix(1.0, aerial, onDisc)));
   vec3 L = atmoShoulder((Lair + Lobj + Tsurf * surf.rgb * surf.a) * (1.0 - limb.veilK) + limb.veil + limb.glow, limb.back) + Lglow;
-  vec3 Tout = T * (1.0 - surf.a) * (1.0 - limb.veilK);
+  // what of the sky behind comes through.  Along the night limb the densest air and the clouds seen edge-on are nearly opaque
+  // and unlit: over a bright sky they draw a black ring round the world, and the air a red one outside it.  There the sky is let
+  // through more evenly (the disc itself covers it as before).  A pixel on the very edge of the disc also shows sky past the
+  // ground, through the whole of the air and clouds and not only the near half.
+  vec3 Tsky = T;
+  if (uSkySoft > 0.0) Tsky = mix(solid ? T * T : T, vec3(1.0), 0.65 * uSkySoft);
+  vec3 Tout = Tsky * (1.0 - surf.a) * (1.0 - limb.veilK);
   oL = vec4(max(L, vec3(0.0)), 1.0);
   oT = vec4(clamp(Tout, 0.0, 1.0), 1.0);
 }
@@ -2285,6 +2292,7 @@ void main() { o = vec4(texelFetch(uTex, ivec2(gl_FragCoord.xy), 0).rgb, 1.0); }
           uGlowScatter: spec.terrain?.lava?.enabled ? p.night.scatter * p.night.glow * 0.6 : 0,
           uAmbientCloud: 0.0098 * p.night.ambient,
           uLimbArt: [p.atmosphere.limb.brightness, p.atmosphere.limb.aerial, p.atmosphere.backlight.forward],
+          uSkySoft: this.ctx.engine?.sky?.limbSoftness?.() ?? 0,
         });
         glu.drawFullscreen();
         gl.disable(gl.SCISSOR_TEST);

@@ -27,6 +27,14 @@
   const PREVIEW_SIZE = 256;
   const SUN_REF_RADIUS = 0.0047;
   const QUALITY_INDEX = { low: 0, medium: 1, high: 2, ultra: 3, max: 4 };   // uQuality of the cosmos bake
+  // A great cloud has structure down to a screen pixel, far finer than the sky's cube holds.  So its colour is baked into a second
+  // cube as fine as the screen asks for (the sharp copy, up to these sizes by quality tier; 0: none), but only the tiles of it that
+  // the camera sees: a whole cube of 4096 a side is 100 million texels of marching, a view of it a few million.  The sky's own cube
+  // then only lights the world and fills in while the tiles are made, and can be small.
+  const DETAIL_SIZES = [2048, 3072, 4096];
+  const DETAIL_CAP = { low: 0, medium: 2048, high: 4096, ultra: 4096, max: 4096 };
+  const DETAIL_TILE = 128;
+  const BEHIND_SIZE = 512;      // the sky's own cube under a sharp copy
 
   // ---------------------------------------------------------------------------------------------------------------
   // shared GLSL for consumers of the baked cube
@@ -221,6 +229,23 @@ void main() {
 `;
 
   // ---------------------------------------------------------------------------------------------------------------
+  // a tile of light into the sharp copy of a great cloud (RGB10_A2: light on a log scale, about 1 % a step; alpha 1: baked)
+  const ENCODE_FS = `
+uniform sampler2D uSrc;
+uniform ivec2 uScratchOrigin;
+out vec4 o;
+void main() {
+  vec3 c = max(texelFetch(uSrc, ivec2(gl_FragCoord.xy) - uScratchOrigin, 0).rgb, 0.0);
+  o = vec4(log2(1.0 + c * 1024.0) / 15.0, 1.0);
+}
+`;
+  // the direction through a place (s, t from 0 to 1) on a face of a cube map, as cubeDir() of the "cube" chunk has it
+  const cubeDir = (face, s, t) => {
+    const u = 2 * s - 1, v = 2 * t - 1;
+    return v3.normalize([[1, -v, -u], [-1, -v, u], [u, 1, v], [u, -1, -v], [u, -v, 1], [-u, -v, -1]][face]);
+  };
+
+  // ---------------------------------------------------------------------------------------------------------------
   // Per-pixel sky: baked background + point stars (the central star is drawn over it, see SUN_FS).
   const SKY_FS = `
 #include "frame"
@@ -233,6 +258,10 @@ uniform float uStarDensity, uStarGain, uStarSigma, uResScale;
 uniform uint uStarSeed;
 out vec4 o;
 uniform samplerCube uSkyPop;   // cosmos only: the population of the direction: rgb = tint of its stars (reddening), a = bias towards young (1) or old (0) stars
+#ifdef SKY_DETAIL
+uniform samplerCube uSkyDetail;   // the sharp copy of a great cloud: light on a log scale, alpha 1 where it is baked
+uniform float uDetail;            // 1 when there is one and the pixels are fine enough for it
+#endif
 #include "skystars"            // per-pixel stars: stars(rd), the classic ones, and skyStarsPixel(rd), the cosmos ones (src/render/sky-stars.js)
 
 void main() {
@@ -240,6 +269,12 @@ void main() {
   vec2 ndc = gl_FragCoord.xy / uResolution * 2.0 - 1.0;
   vec3 rd = normalize(uCamForward + ndc.x * uAspect * uTanHalfFov * uCamRight + ndc.y * uTanHalfFov * uCamUp);
   vec3 col = textureLod(uSkyCube, rd, uSkyLod).rgb;
+#ifdef SKY_DETAIL
+  if (uDetail > 0.5) {
+    vec4 fine = textureLod(uSkyDetail, rd, 0.0);
+    if (fine.a > 0.99) col = (exp2(fine.rgb * 15.0) - 1.0) / 1024.0;      // (a texel half over one that is not baked yet: not used)
+  }
+#endif
 #ifdef COSMOS
   col += skyStarsPixel(rd);
 #else
@@ -530,6 +565,15 @@ void main() {
       this.pop = null;                // cosmos only, RGBA8: rgb tint of the stars of that direction, a young / old bias
       this.pendingCube = null;
       this.pendingPop = null;
+      this.boxes = null;              // a great cloud only: the 3D textures its march reads, while it is being baked
+      this.pendingLook = null;        // and the first small cube with the cloud in it
+      this.cloudShown = false;        // is the sky on screen one with a cloud?
+      this.detail = null;             // the sharp copy of its colour, baked tile by tile as the camera sees them
+      this.tiles = null;              // the tiles of it that are not baked yet
+      this.sharp = true;              // is all that the camera sees of it baked?
+      this.refiner = {};              // the owner of the tasks that bake them
+      this.eye = { f: [0, 0, -1], r: [1, 0, 0], u: [0, 1, 0], x: 0, y: 0 };      // the camera: its axes and half its view (tangents)
+      this.screenPixel = 0;           // the angle of a screen pixel
       this.cubeVersion = 0;
       this.complete = true;
       this.needsRedraw = false;
@@ -558,7 +602,8 @@ void main() {
       if (p) return p;
       const glu = this.ctx.glu;
       const src = WS.render.skyCosmos.passSource(pass);
-      p = WS.core.Passes.screenSchedule(glu, src, { name: pass.name, defines: pass.hasLens ? { SKY_BAKE: 1 } : undefined, priority: 1, heavy: true });
+      const defines = { ...(pass.hasLens ? { SKY_BAKE: 1 } : {}), ...pass.defines };
+      p = WS.core.Passes.screenSchedule(glu, src, { name: pass.name, defines, priority: 1, heavy: true });
       this.passProgs.set(pass.name, p);
       return p;
     }
@@ -568,21 +613,25 @@ void main() {
       return this.sunProg || (this.sunProg = WS.core.Passes.screenSchedule(this.ctx.glu, SUN_FS, { name: 'sky-sun', priority: 1 }));
     }
 
-    pixelProgram(mode, hasLens) {
+    pixelProgram(mode, hasLens, detail) {
       if (mode !== 'cosmos') return this.programsFor('classic').pixel;
-      const key = hasLens ? 'cosmos-lens' : 'cosmos';
+      const key = (hasLens ? 'cosmos-lens' : 'cosmos') + (detail ? '-detail' : '');
       let p = this.cosmosPixels.get(key);
       if (p) return p;
-      const defines = hasLens ? { COSMOS: 1, HAS_LENS: 1 } : { COSMOS: 1 };
-      p = WS.core.Passes.screenSchedule(this.ctx.glu, SKY_FS, { name: hasLens ? 'sky-cosmos-lens' : 'sky-cosmos', defines, priority: 1, heavy: true });
+      const defines = { COSMOS: 1, ...(hasLens ? { HAS_LENS: 1 } : {}), ...(detail ? { SKY_DETAIL: 1 } : {}) };
+      p = WS.core.Passes.screenSchedule(this.ctx.glu, SKY_FS, { name: 'sky-' + key, defines, priority: 1, heavy: true });
       this.cosmosPixels.set(key, p);
       return p;
+    }
+
+    encodeProgram() {
+      return this.encodeProg || (this.encodeProg = WS.core.Passes.screenSchedule(this.ctx.glu, ENCODE_FS, { name: 'sky-detail-encode', priority: 1 }));
     }
 
     /** the programs of the current mode, for tools that want to wait for their compilation */
     allPrograms() {
       const list = Object.values(this.programs).flatMap((p) => [p.bake, p.pixel]);
-      list.push(...this.passProgs.values(), ...this.cosmosPixels.values(), ...(this.sunProg ? [this.sunProg] : []));
+      list.push(...this.passProgs.values(), ...this.cosmosPixels.values(), ...(this.sunProg ? [this.sunProg] : []), ...(this.encodeProg ? [this.encodeProg] : []));
       return list;
     }
 
@@ -649,7 +698,8 @@ void main() {
         const layout = WS.render.skyCosmos.layout(spec, this.ctx);
         const plan = WS.core.Passes.cosmosSkyPlan(layout);
         for (const pass of plan.passes) this.passProgram(pass);
-        this.pixelProgram('cosmos', plan.hasLens);
+        this.pixelProgram('cosmos', plan.hasLens, !!layout.uniforms.uClOn);
+        if (layout.uniforms.uClOn) { WS.render.skyCloud.programs(this.ctx.glu); this.encodeProgram(); }
       } else {
         this.programsFor('classic');
       }
@@ -669,8 +719,9 @@ void main() {
       this.key = key;
       this.cancel();
       const bakeProgs = mode === 'cosmos' ? plan.passes.map((p) => this.passProgram(p)) : [this.programsFor('classic').bake];
-      const pixelProg = this.pixelProgram(mode, plan?.hasLens);
+      const pixelProg = this.pixelProgram(mode, plan?.hasLens, !!layout.uniforms.uClOn);
       const programs = [...bakeProgs, pixelProg, this.sunProgram()];
+      if (layout.uniforms.uClOn) programs.push(...Object.values(WS.render.skyCloud.programs(this.ctx.glu)), this.encodeProgram());
       const build = { key, mode, size, layout, plan, bakeProgs, pixelProg, programs, startedAt: performance.now() };
       if (programs.every((p) => p.ready())) {
         try {
@@ -694,6 +745,15 @@ void main() {
     }
 
     update() {
+      // a bake that failed on the queue (out of video memory, say) must not leave a cosmos sky unfinished for ever
+      if (this.bakeError && this.mode === 'cosmos') {
+        this.bakeError = null;
+        this.noCosmos = true;
+        this.cancel();
+        this.key = null;
+        this.configure(this.spec);
+        this.needsRedraw = true;
+      }
       const b = this.pendingBuild;
       if (!b) return;
       if (b.programs.every((p) => p.ready())) {
@@ -727,6 +787,7 @@ void main() {
 
     startBake(b) {
       const { mode, size, layout, bakeProgs } = b;
+      this.bakeError = null;
       this.mode = mode;
       this.layout = layout;
       this.plan = b.plan;
@@ -736,11 +797,30 @@ void main() {
       const t0 = performance.now();
       const targetsOf = (n) => (cosmos ? [glu.textureCube({ size: n, format: 'rgba16f', mipmaps: true }), glu.textureCube({ size: n, format: 'rgba8', mipmaps: true })] : [glu.textureCube({ size: n, format: 'rgba16f', mipmaps: true })]);
       const bakeUniforms = { ...layout.uniforms, uQuality: QUALITY_INDEX[this.ctx.quality.id] ?? 2 };
+      // a great cloud needs its boxes first: until they are there the sky shows without it
+      const cloud = cosmos && b.plan.passes.some((p) => p.id === 'cloud');
+      const quick = cloud ? bakeProgs.filter((_, i) => b.plan.passes[i].id !== 'cloud') : bakeProgs;
+      const chain = !cloud || b.plan.passes.every((p) => p.id !== 'cloud' || (!p.first && !p.last));
+      // a cloud that changes (a slider in Tune, say) stays on screen until the new one is there: no sky without it in between
+      const keepOld = cloud && this.cloudShown && !!this.cube;
+      if (keepOld) {
+        this.ctx.queue.clear(this.refiner);
+        this.tiles = null;
+        this.bakeInfo = { mode, size, ms: null, preview: 0 };
+        return this.queueCloud(b, bakeUniforms, targetsOf, t0);
+      }
+      this.dropDetail();
+      this.cloudShown = false;
       // 1. immediate low resolution bake so a sky is there from the first frame
       const preview = targetsOf(PREVIEW_SIZE);
       for (let face = 0; face < 6; face++) {
-        if (cosmos) {
-          this.runMultiPassTile(bakeProgs, preview, bakeUniforms, face, PREVIEW_SIZE, 0, 0, PREVIEW_SIZE, PREVIEW_SIZE);
+        if (!chain) {       // (only with the development filter on the layers: nothing to show before the cloud)
+          glu.framebuffer(preview, { face });
+          glu.resetState();
+          glu.gl.clearColor(0, 0, 0, 0);
+          glu.gl.clear(glu.gl.COLOR_BUFFER_BIT);
+        } else if (cosmos) {
+          this.runMultiPassTile(quick, preview, bakeUniforms, face, PREVIEW_SIZE, 0, 0, PREVIEW_SIZE, PREVIEW_SIZE);
         } else {
           glu.framebuffer(preview, { face });
           glu.resetState();
@@ -751,6 +831,7 @@ void main() {
       preview.forEach((t) => t.generateMipmaps());
       this.swap(preview);
       this.bakeInfo = { mode, size, ms: null, preview: performance.now() - t0 };
+      if (cloud) return this.queueCloud(b, bakeUniforms, targetsOf, t0);
       if (size <= PREVIEW_SIZE) { this.complete = true; return; }
       // 2. full resolution, tiled, ahead of other queued work
       this.complete = false;
@@ -809,7 +890,216 @@ void main() {
       else tasks.forEach((t) => q.push(t.run, t));
     }
 
-    isComplete() { return this.complete && !this.pendingBuild; }
+    /**
+     * The bake of a sky with a great cloud in it, all of it on the queue: the boxes and a small cube that shows the cloud, ahead of
+     * other work; then, if the screen is finer than the sky's cube, the sharp copy takes over (tiles as the camera sees them,
+     * requestView), and the sky's own cube follows as idle work behind it.  The march is dear (hundreds of steps a texel).
+     */
+    queueCloud(b, bakeUniforms, targetsOf, t0) {
+      const { size, layout, bakeProgs } = b;
+      const glu = this.ctx.glu;
+      const boxes = (this.boxes = WS.render.skyCloud.boxes(glu, layout.uniforms, this.ctx.quality.id));
+      const tile = 128;
+      let kept = 1;       // the share of its light the cloud keeps round the world (the meter)
+      const cloudUniforms = (detail) => ({ ...bakeUniforms, uClExposure: bakeUniforms.uClExposure * kept, ...boxes.textures(), ...WS.render.skyCloud.detail(detail) });
+      const meter = [];
+      if (layout.meter) {
+        const pass = bakeProgs[b.plan.passes.findIndex((p) => p.id === 'cloud')];
+        // read the cloud round the world into scratch, then (once that is done) the pixels
+        meter.push({ run: () => {
+          const scratch = this.ensureScratch(256);
+          glu.framebuffer(scratch[0]);
+          glu.gl.viewport(0, 0, 64, 32);
+          glu.resetState();
+          pass.use().set(cloudUniforms('preview')).set({ uClMeterOn: 1, uFace: 0, uFaceSize: 64, uTileOrigin: [0, 0], uScratchOrigin: [0, 0], uPrevL: scratch[1][0], uPrevP: scratch[1][1] });
+          glu.drawFullscreen();
+          pass.set({ uClMeterOn: 0 });
+        }, cost: 4, owner: this, barrier: true });
+        meter.push({ run: () => {
+          kept = WS.render.skyCloud.keep(glu.readFloat(this.ensureScratch(256)[0][0], { width: 64, height: 32 }), layout.meter);
+          if (this.bakeInfo) this.bakeInfo.kept = kept;
+        }, cost: 1, owner: this });
+      }
+      const tiles = (targets, n, detail, idle) => {
+        const list = [];
+        for (let face = 0; face < 6; face++) {
+          for (let y = 0; y < n; y += tile) {
+            for (let x = 0; x < n; x += tile) {
+              const uniforms = () => cloudUniforms(detail);
+              list.push({ run: () => this.runMultiPassTile(bakeProgs, targets, uniforms(), face, n, x, y, Math.min(tile, n - x), Math.min(tile, n - y)), cost: 4, owner: this, idle });
+            }
+          }
+        }
+        return list;
+      };
+      const land = (targets, last) => {
+        targets.forEach((t) => t.generateMipmaps());
+        this.swap(targets);
+        this.needsRedraw = true;
+        if (!last) return;
+        this.pendingCube = null;
+        this.pendingPop = null;
+        this.complete = true;
+        if (this.bakeInfo) this.bakeInfo.ms = performance.now() - t0;
+        if (!this.detail) { this.boxes = null; boxes.dispose(); }      // nothing left to march (the sharp copy keeps them)
+      };
+      this.complete = false;
+      const only = size <= PREVIEW_SIZE;      // a small fixed picture (a film frame, a thumbnail): the small cube is the whole sky
+      const look = targetsOf(PREVIEW_SIZE);
+      this.pendingLook = look;
+      const first = [...boxes.tasks.map((t) => ({ run: t.run, cost: t.cost, owner: this })), ...meter, ...tiles(look, PREVIEW_SIZE, only ? this.ctx.quality.id : 'preview', false)];
+      first.push({ run: () => {
+        this.pendingLook = null;
+        if (this.bakeInfo) this.bakeInfo.look = performance.now() - t0;
+        this.dropDetail();        // (the sharp copy of a cloud that was shown until now)
+        this.cloudShown = true;
+        if (only) return land(look, true);
+        // frames have been drawn by now, so the screen is known: with a sharp copy the sky's own cube only needs to be small
+        const sharp = this.detailSize(size);
+        if (sharp) this.openDetail(sharp, bakeProgs, cloudUniforms);
+        land(look, false);
+        const n = this.detail ? Math.min(size, BEHIND_SIZE) : size;
+        const full = targetsOf(n);
+        this.pendingCube = full[0];
+        this.pendingPop = full[1] || null;
+        for (const t of tiles(full, n, this.ctx.quality.id, true)) this.ctx.queue.push(t.run, t);
+        this.ctx.queue.push(() => land(full, true), { cost: 0.1, owner: this, barrier: true, idle: true });
+      }, cost: 0.1, owner: this, barrier: true });
+      // the boxes and the first look go ahead of other queued work
+      const q = this.ctx.queue;
+      if (Array.isArray(q.tasks)) q.tasks.unshift(...first);
+      else first.forEach((t) => q.push(t.run, t));
+    }
+
+    // ---- the sharp copy of a great cloud ------------------------------------------------------------------------
+    /** its size: texels about 1.75 screen pixels wide in the middle of a face; 0 where a cube of `size` is about that fine */
+    detailSize(size) {
+      const cap = DETAIL_CAP[this.ctx.quality.id] || 0;
+      // (before any frame is drawn the camera of the world and the canvas say how fine the screen is)
+      const fov = ((this.spec?.camera?.fov ?? 35) * Math.PI) / 180;
+      const pixel = this.screenPixel || (2 * Math.tan(fov / 2)) / Math.max(1, this.ctx.glu.gl.drawingBufferHeight);
+      const need = 2 / (1.75 * pixel);
+      if (!cap || need <= size * 1.25) return 0;
+      return Math.min(DETAIL_SIZES.find((n) => n >= need * 0.9) || cap, cap, this.ctx.glu.maxCubeSize);
+    }
+
+    /** an empty sharp copy and the list of its tiles; the boxes stay as long as it does */
+    openDetail(size, passProgs, cloudUniforms) {
+      const glu = this.ctx.glu;
+      const detail = glu.textureCube({ size, format: 'rgb10a2' });
+      if (glu.gl.getError() === glu.gl.OUT_OF_MEMORY) { detail.dispose(); return; }     // the sky stays as fine as its own cube
+      this.detail = detail;
+      this.detailBake = { passProgs, size, uniforms: () => cloudUniforms(this.ctx.quality.id) };
+      this.tiles = new Set();
+      this.due = [];
+      // how far a tile reaches round its middle, as a tangent
+      const margin = (1.5 * DETAIL_TILE) / size;
+      for (let face = 0; face < 6; face++) {
+        for (let y = 0; y < size; y += DETAIL_TILE) {
+          for (let x = 0; x < size; x += DETAIL_TILE) this.tiles.add({ face, x, y, margin, dir: cubeDir(face, (x + DETAIL_TILE / 2) / size, (y + DETAIL_TILE / 2) / size) });
+        }
+      }
+      this.seenFrom = '';
+      this.sharp = false;
+      this.detailStart = performance.now();
+    }
+
+    /** how far from the middle of the picture a tile is (a squared tangent), or Infinity when the camera does not see it */
+    inView(tile) {
+      const { f, r, u, x, y } = this.eye, d = tile.dir;
+      const z = v3.dot(d, f);
+      if (z <= 0.2) return Infinity;
+      const a = v3.dot(d, r) / z, b = v3.dot(d, u) / z;
+      return Math.abs(a) > x + tile.margin || Math.abs(b) > y + tile.margin ? Infinity : a * a + b * b;
+    }
+
+    /** called for every frame: queue the tiles that have come into view (ahead of idle work, so they come quickly) */
+    requestView() {
+      if (!this.tiles || this.ctx.queue.pending(this.refiner)) return;
+      const { f, u, x, y } = this.eye;
+      const from = [...f, ...u, x, y].map((v) => v.toFixed(4)).join();
+      if (this.sharp && from === this.seenFrom) return;       // nothing has moved
+      this.seenFrom = from;
+      const seen = [];
+      for (const tile of this.tiles) {
+        const d = this.inView(tile);
+        if (d < Infinity) seen.push([d, tile]);
+      }
+      if (!seen.length) {
+        if (!this.sharp) {
+          this.sharp = true;
+          this.needsRedraw = true;
+          if (this.bakeInfo) this.bakeInfo.sharp = { size: this.detail.size, ms: performance.now() - this.detailStart };
+        }
+        return;
+      }
+      if (this.sharp) { this.sharp = false; this.detailStart = performance.now(); }
+      this.due = seen.sort((a, b) => b[0] - a[0]).map((v) => v[1]);      // the middle of the picture last: it is taken first
+      const run = () => this.refineNext();
+      for (let i = 0; i < this.due.length; i++) this.ctx.queue.push(run, { cost: 4, owner: this.refiner });
+    }
+
+    /** bake the next tile that is due, if the camera still sees it */
+    refineNext() {
+      let tile;
+      while (this.tiles && (tile = this.due.pop())) {
+        if (!this.tiles.has(tile) || this.inView(tile) === Infinity) continue;
+        this.tiles.delete(tile);
+        this.bakeDetailTile(tile);
+        this.needsRedraw = true;
+        return;
+      }
+    }
+
+    /** offline renders do not wait for the queue: what the camera sees now is baked at once */
+    refineView() {
+      if (!this.tiles) return false;
+      const seen = [...this.tiles].filter((t) => this.inView(t) < Infinity);
+      this.sharp = true;
+      for (const tile of seen) {
+        this.tiles.delete(tile);
+        this.bakeDetailTile(tile);
+      }
+      if (seen.length) this.ctx.glu.resetState();
+      return seen.length > 0;
+    }
+
+    /** one tile of the sharp copy: the passes of the sky into scratch textures, then its light into the cube */
+    bakeDetailTile({ face, x, y }) {
+      const { passProgs, size, uniforms } = this.detailBake;
+      const glu = this.ctx.glu, gl = glu.gl;
+      const w = Math.min(DETAIL_TILE, size - x), h = Math.min(DETAIL_TILE, size - y);
+      const scratch = this.ensureScratch(256), values = uniforms();
+      for (let i = 0; i < passProgs.length; i++) {
+        const src = i > 0 ? scratch[(i - 1) & 1] : null;
+        glu.framebuffer(scratch[i & 1]);
+        gl.viewport(0, 0, w, h);
+        glu.resetState();
+        const p = passProgs[i].use().set(values).set({ uFace: face, uFaceSize: size, uTileOrigin: [x, y] });
+        if (src) p.set({ uScratchOrigin: [0, 0], uPrevL: src[0], uPrevP: src[1] });
+        glu.drawFullscreen();
+      }
+      glu.framebuffer(this.detail, { face });
+      glu.resetState();
+      gl.enable(gl.SCISSOR_TEST);
+      gl.scissor(x, y, w, h);
+      this.encodeProgram().use().set({ uSrc: scratch[(passProgs.length - 1) & 1][0], uScratchOrigin: [x, y] });
+      glu.drawFullscreen();
+      gl.disable(gl.SCISSOR_TEST);
+    }
+
+    dropDetail() {
+      this.ctx.queue.clear(this.refiner);
+      if (this.detail) { this.detail.dispose(); this.detail = null; }
+      this.tiles = null;
+      this.detailBake = null;
+      this.sharp = true;
+    }
+
+    isComplete() { return this.complete && this.sharp && !this.pendingBuild; }
+
+    /** how much the air of a world lets this sky through beyond physics: over a great cloud its densest layer draws a ring */
+    limbSoftness() { return this.mode === 'cosmos' && this.layout?.uniforms?.uClOn ? 1 : 0; }
 
     /** run the remaining bake tiles right now (offline captures render while the queue is not being pumped) */
     finish() {
@@ -836,12 +1126,13 @@ void main() {
         }
       }
       const q = this.ctx.queue;
-      const mine = (q.tasks || []).filter((t) => t.owner === this);
-      if (!mine.length) return;
-      q.clear(this);
-      this.ctx.glu.resetState();
-      for (const t of mine) t.run();
-      this.ctx.glu.resetState();
+      // (a task may queue more: a great cloud's own cube is queued once its first look is there)
+      for (let mine; (mine = (q.tasks || []).filter((t) => t.owner === this)).length;) {
+        q.clear(this);
+        this.ctx.glu.resetState();
+        for (const t of mine) t.run();
+        this.ctx.glu.resetState();
+      }
     }
 
     /** targets is the set of textures one bake produces: [cube] or [cube, population] */
@@ -857,7 +1148,12 @@ void main() {
     cancel() {
       this.pendingBuild = null;
       this.ctx.queue.clear(this);
+      this.ctx.queue.clear(this.refiner);      // (what is sharp by now stays in use until the next bake starts)
+      this.tiles = null;
+      this.sharp = true;
       for (const k of ['pendingCube', 'pendingPop']) if (this[k]) { this[k].dispose(); this[k] = null; }
+      if (this.pendingLook) { this.pendingLook.forEach((t) => t.dispose()); this.pendingLook = null; }
+      if (this.boxes) { this.boxes.dispose(); this.boxes = null; }
     }
 
     /** uniforms for shaders that #include "skyenv" */
@@ -869,11 +1165,16 @@ void main() {
     sunAppearance(frame) { return sunAppearance(frame.spec, frame.camera.tanHalfFov, frame.height); }
 
     render(frame) {
+      // where the camera looks: the sharp copy of a great cloud is baked where it does
+      const half = frame.camera.tanHalfFov, u = frame.uniforms;
+      this.eye = { f: u.uCamForward, r: u.uCamRight, u: u.uCamUp, x: half * u.uAspect, y: half };
+      this.screenPixel = (2 * half) / (this.ctx.engine?.sizeOverride ? frame.height : Math.max(frame.height, this.ctx.glu.gl.drawingBufferHeight || 0));
       // both paths bake (binding their own framebuffers), so the frame target is restored afterwards
       if (!this.cube && !this.pendingBuild) { this.configure(frame.spec); frame.bindTarget(); }
       if (this.pendingBuild && this.ctx.engine?.suspended) { this.finish(); frame.bindTarget(); }
       if (!this.cube || !this.pixelProg?.ready()) return;
       if (!this.complete && this.ctx.engine?.suspended) { this.finish(); frame.bindTarget(); }
+      if (this.ctx.engine?.suspended) { if (this.refineView()) frame.bindTarget(); } else this.requestView();
       const glu = this.ctx.glu;
       const spec = frame.spec;
       const cam = frame.camera;
@@ -900,6 +1201,8 @@ void main() {
         uResScale: resScale,
         uStarSeed: this.layout.starSeed,
         ...extra,
+        uSkyDetail: this.detail,
+        uDetail: this.detail && pixelAngle < 3 * (2 / this.detail.size) ? 1 : 0,
       });
       glu.drawFullscreen();
       this.drawSuns(frame, sun, pixelAngle);
@@ -1004,6 +1307,7 @@ void main() {
     dispose() {
       this.cancel();
       for (const k of ['cube', 'pop']) if (this[k]) { this[k].dispose(); this[k] = null; }
+      this.dropDetail();
       if (this.scratch) { for (const pair of this.scratch) for (const t of pair) t.dispose(); this.scratch = null; }
       this.key = null;
     }

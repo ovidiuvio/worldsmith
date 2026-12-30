@@ -129,6 +129,37 @@
         lens: { kind: 'einstein', at: (r, s) => [0.42 * s, r.range(0.04, 0.14)] },
       },
     },
+    // The great clouds: raymarched volumes all round the world (src/gen/sky-clouds.js, src/render/sky-cloud.js).  Weight 0: they
+    // take far longer to bake, so they are only ever chosen by name, and no world's own draw changes because they exist.
+    ...[
+      ['storm', 'Storm nebula', 'Young giant stars light heaped blue clouds.'],
+      ['furnace', 'Furnace nebula', 'A nursery whose dust is blown away from new stars in red streaks.'],
+      ['rose', 'Rose nebula', 'Stars being born in rose gas, among dark pillars and folds of dust.'],
+      ['crown', 'Crown nebula', 'The last breath of a great star, drawn out into violet silk.'],
+      ['abyss', 'Abyss nebula', 'Cold deep dust round one lone light.'],
+      ['echo', 'Light echo', 'Old pulses of light still running outwards through thin dust, in nested shells.'],
+      ['fen', 'Fen nebula', 'Sea-green gas lit from within, torn open by banks of brown dust.'],
+      ['hollow', 'Hollow nebula', 'A pale teal heart behind torn brown dust.'],
+      ['burst', 'Burst nebula', 'A blinding heart in crimson billows, black on one side.'],
+      ['rift', 'Rift nebula', 'A cream-white tear through olive-brown cloud.'],
+      ['columns', 'Columns nebula', 'Sunlit sepia smoke that stands in tall columns.'],
+      ['embers', 'Embers nebula', 'Red-brown murk with pale dust reaching up to the light.'],
+      ['cliffs', 'Cliffs nebula', 'An orange wall of dust with a bright ridge, under blue gas.'],
+      ['pillars', 'Pillars nebula', 'Brown columns that point at the light, teal behind them.'],
+      ['frost', 'Frost nebula', 'Heaps of white-blue cloud on deep navy.'],
+      ['amber', 'Amber nebula', 'Tan clouds with cream edges and dark brown between.'],
+      ['dawn', 'Dawn nebula', 'A cream heart behind torn rust-brown dust.'],
+    ].map(([cloud, label, blurb]) => ({
+      id: 'cloud-' + cloud, label, weight: 0, blurb,
+      intent: {
+        // the Milky Way shows through the thin places only faintly: at full light its dust reads as grey rubble behind a cloud
+        galaxy: { brightness: 0.22, centre: (r, s) => [-0.5 * s, r.range(0.0, 0.14)] },
+        // the first fire of the cloud stands beside the world
+        nebula: { cloud, cloudAt: (r, s) => [0.44 * s, r.range(-0.02, 0.12)], hero: 'none', extra: 0, globules: 0 },
+        // as the clouds were painted: many round stars, blue to orange, in the gaps
+        stars: { hero: 'none', clusters: 0, heroes: 0, density: 2.4, size: 1.3 },
+      },
+    })),
   ];
 
   /** how the kind of world leans the draw: [test of spec.typeId, {kind: multiplier}] (all that match multiply) */
@@ -167,7 +198,7 @@
   /** the vista a world gets when it has no choice of its own: weights, leaning on its type, drawn from the sky seed */
   function choose(spec) {
     const typeId = String((spec && spec.typeId) || '');
-    const pairs = KINDS.map((k) => {
+    const pairs = KINDS.filter((k) => (k.weight ?? 1) > 0).map((k) => {
       let w = k.weight ?? 1;
       for (const [re, m] of BIAS) if (re.test(typeId) && m[k.id]) w *= m[k.id];
       return [k.id, w];

@@ -655,7 +655,7 @@ void main() {
       if (this.manual) return; // stepped: the time, the queue, the renderer and the camera have moved; the frame is drawn by renderOffline()
       // While a bake runs and nobody steers or records, redraw ten times a second: frames drawn at the display rate queue
       // up on the GPU ahead of the bake's batches, and on a slower GPU the bake then hardly gets a turn.
-      if (baking && !steering && !resized && !this.recording && now - this.drawnAt < 90) return;
+      if (this.queue.urgent() && !steering && !resized && !this.recording && now - this.drawnAt < 90) return;
       this.drawnAt = now;
       const redraw = this.instance.needsRedraw === true || this.sky.needsRedraw === true;
       this.instance.needsRedraw = false;
