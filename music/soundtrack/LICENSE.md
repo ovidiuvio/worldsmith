@@ -11,6 +11,7 @@ You may share and adapt the tracks, also commercially, if you give credit, for e
 
 | track | length |
 |---|---|
+| Amber Canopy | 1:40 |
 | Beneath the Orange Cloud | 2:41 |
 | Crossing the Ring Plane | 6:00 |
 | Orbiting the Silent Green | 1:03 |
