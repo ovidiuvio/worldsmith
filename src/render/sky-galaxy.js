@@ -412,7 +412,8 @@ void gxMilkyWay(SkyRay r, inout SkyAcc a) {
   vec3 tint = tintW / max(dot(tintW, vec3(0.3333333)), 1e-9);
   a.L = a.L * T + E;
   a.dens = a.dens * dot(T, vec3(0.3333333)) + dens * 400.0;
-  a.pop = vec4(clamp(tint / max(tint.r, max(tint.g, tint.b)), 0.0, 1.0), clamp(ageW / max(wSum, 1e-9), 0.0, 1.0));
+  // (with the galaxy's light at 0 it has no stars to take a colour from: the stars keep their plain one, or they would all be black)
+  if (wSum > 0.0) a.pop = vec4(clamp(tint / max(tint.r, max(tint.g, tint.b)), 0.0, 1.0), clamp(ageW / max(wSum, 1e-9), 0.0, 1.0));
   if (uGalDbg == 2) { a.L = vec3(0.2) * (T.r + T.g + T.b) / 3.0; }
 }
 

@@ -151,59 +151,7 @@ out vec4 o;
 ${FILM}
 #endif
 
-// ---- tonemapping --------------------------------------------------------------------------------------------------
-// AgX (after T. Sobotka): inset matrix, log2 encoding over [-12.47, 4.03] EV, sigmoid, outset matrix. The sigmoid is
-// an analytic fit of the base contrast curve (power sigmoid through (0,0), pivot (0.603,0.494), (1,1); monotonic by
-// construction, RMS error 0.002).
-const mat3 AGX_IN = mat3(0.842479062253094, 0.0423282422610123, 0.0423756549057051,
-                         0.0784335999999992, 0.878468636469772, 0.0784336,
-                         0.0792237451477643, 0.0791661274605434, 0.879142973793104);
-const mat3 AGX_OUT = mat3(1.19687900512017, -0.0528968517574562, -0.0529716355144438,
-                          -0.0980208811401368, 1.15190312639708, -0.0980434501171241,
-                          -0.0990297440797205, -0.0989611768448433, 1.15107367264116);
-vec3 agxSigmoid(vec3 x) {
-  vec3 toe = step(x, vec3(0.60315));
-  vec3 s = mix(vec3(0.554311), vec3(-0.506641), toe);
-  vec3 p = mix(vec3(3.11931), vec3(2.98110), toe);
-  vec3 t = max(1.99032 * (x - 0.60315) / s, vec3(0.0));
-  return s * t * pow(1.0 + pow(t, p), -1.0 / p) + 0.49428;
-}
-vec3 tonemapAgx(vec3 c) {
-  c = AGX_IN * c;
-  c = clamp(log2(max(c, vec3(1e-10))), -12.47393, 4.026069);
-  c = agxSigmoid((c + 12.47393) / 16.5);
-  // a restrained 'look': a little more contrast around the pivot (black, mid grey and white stay put) and saturation
-  vec3 lo = 0.49428 * pow(max(c, vec3(0.0)) / 0.49428, vec3(1.12));
-  vec3 hiC = 1.0 - 0.50572 * pow(max(1.0 - c, vec3(0.0)) / 0.50572, vec3(1.12));
-  c = mix(lo, hiC, step(vec3(0.49428), c));
-  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-  c = l + 1.14 * (c - l);
-  c = AGX_OUT * c;
-  return pow(clamp(c, 0.0, 1.0), vec3(2.2));
-}
-// ACES: S. Hill's fit of RRT + sRGB ODT
-const mat3 ACES_IN = mat3(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777);
-const mat3 ACES_OUT = mat3(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602);
-vec3 tonemapAces(vec3 c) {
-  c = ACES_IN * (c / 0.6);
-  vec3 a = c * (c + 0.0245786) - 0.000090537;
-  vec3 b = c * (0.983729 * c + 0.4329510) + 0.238081;
-  return clamp(ACES_OUT * (a / b), 0.0, 1.0);
-}
-// Khronos PBR Neutral
-vec3 tonemapNeutral(vec3 c) {
-  const float start = 0.76, desat = 0.15;
-  float x = min(c.r, min(c.g, c.b));
-  float offset = x < 0.08 ? x - 6.25 * x * x : 0.04;
-  c -= offset;
-  float peak = max(c.r, max(c.g, c.b));
-  if (peak < start) return clamp(c, 0.0, 1.0);
-  float d = 1.0 - start;
-  float newPeak = 1.0 - d * d / (peak + d - start);
-  c *= newPeak / peak;
-  float g = 1.0 - 1.0 / (desat * (peak - newPeak) + 1.0);
-  return clamp(mix(c, vec3(newPeak), g), 0.0, 1.0);
-}
+#include "tonemaps"
 
 // ---- lens ---------------------------------------------------------------------------------------------------------
 float hexDist(vec2 p) { p = abs(p); return max(p.x * 0.866025 + p.y * 0.5, p.y); }

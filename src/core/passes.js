@@ -111,16 +111,18 @@
     const hasLens = ((mask & 8) !== 0) && (u.uLensKind ?? 0) > 0.5;
     const ids = [];
     if (mask & 1) ids.push('galaxy');
-    if (mask & 2) ids.push('nebula');
+    if (mask & 2) ids.push(u.uClOn ? 'cloud' : 'nebula');       // a great cloud is marched instead of the nebula module
     if (mask & 4) ids.push('stars');
     if (hasLens) ids.push('lens');
     if (!ids.length) ids.push('void');
+    const pulses = !!u.uClPulses;
     const passes = ids.map((id, i) => ({
       id,
       first: i === 0,
       last: i === ids.length - 1,
       hasLens,
-      name: `sky-bake-${id}${hasLens ? '-lens' : ''}`,
+      defines: id === 'cloud' && pulses ? { CL_PULSES: 1 } : null,
+      name: `sky-bake-${id}${id === 'cloud' && pulses ? '-pulses' : ''}${hasLens ? '-lens' : ''}`,
     }));
     const pixelDefines = hasLens ? { COSMOS: 1, HAS_LENS: 1 } : { COSMOS: 1 };
     return {
@@ -128,7 +130,7 @@
       hasLens,
       passes,
       pixelDefines,
-      key: `cosmos:${ids.join('+')}:${hasLens ? 1 : 0}`,
+      key: `cosmos:${ids.join('+')}${pulses ? '*' : ''}:${hasLens ? 1 : 0}`,
     };
   }
 

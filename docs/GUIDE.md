@@ -18,12 +18,12 @@ cursor and overlays never appear in the recording. The same API is available as
 
 ## Sky
 
-The default sky is the classic one, which builds quickly on every computer. **Tune → Sky → Kind of sky** offers the cosmos sky: a Milky Way with dust lanes, nebulae, resolved stars with colour, neighbour galaxies and rare wonders such as a black hole, in 13 *vistas* (kinds of sky) chosen from the world's type and seed or picked by name. It takes much longer to build on some computers (Windows browsers in particular). **Tune → Sky** changes the kind, the Milky Way and nebula light, the stars, a wonder and the seed; the URL parameters `skykind`, `skylayers` and `skycfg` do the same for development, and `skyonly=1` draws the sky without the world. See [docs/SKY.md](SKY.md).
+The default sky is the classic one, which builds quickly on every computer. **Tune → Sky → Kind of sky** offers the cosmos sky: a Milky Way with dust lanes, nebulae, resolved stars with colour, neighbour galaxies and rare wonders such as a black hole, in 13 *vistas* (kinds of sky) chosen from the world's type and seed or picked by name. It takes much longer to build on some computers (Windows browsers in particular). The list also offers seventeen **raymarched nebulas** (*Storm nebula* … *Dawn nebula*): clouds all round the world that sharpen first where you look. With one chosen, a group with its name lets you make your own: its colours, its shapes, how far off it is (**Distance**: from deep inside it, all around you, to seen from outside), where its heart stands, or **Surprise me** for a random one. A nebula takes a few seconds and several hundred megabytes of video memory. **Tune → Sky** changes the kind, the Milky Way and nebula light, the stars, a wonder and the seed; the URL parameters `skykind`, `skylayers` and `skycfg` do the same for development, and `skyonly=1` draws the sky without the world. See [docs/SKY.md](SKY.md).
 
 ## Cinematic mode and music
 
 The **Cinema** tab (key `C`) directs the camera along *observation patterns*: Grand tour, Slow orbit, Descent, Flyby,
-Terminator, Phases, Polar survey and Time-lapse. Each is a chain of shots (arrival from deep space, orbit, dive, a low skim
+Terminator, Phases, Polar survey and Time-lapse, and **Nebula** for skies with a nebula: the camera stays out, and the planet, always whole in the picture, drifts past the nebula's heart. Each is a chain of shots (arrival from deep space, orbit, dive, a low skim
 along the horizon, a hyperbolic flyby, a polar pass, a full cycle of the star's light, a time-lapse, ascent, departure) that
 flow into one another without a stop or a step back. The same world and pattern always give the same film; another world gives
 another. A film opens on the lit side of the world: if the star as you have it (the Crescent view, a sun set by hand) would leave the first

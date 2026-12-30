@@ -81,12 +81,15 @@
       const engine = this.engine, spec = engine.spec, inst = engine.instance;
       const base = this.run?.saved || this.seeked || engine.settings, star = spec?.star || {};
       const sun = { az: base.sunAzimuth ?? star.azimuth ?? 0, el: base.sunElevation ?? star.elevation ?? 20 };
-      const key = `${sun.az}|${sun.el}`;
+      const heart = engine.sky?.layout?.hero || null; // where the nebula's heart hangs, for the film that looks at it
+      const size = engine.sizeOverride || engine.canvas;       // the picture: a film's own size, or the window
+      const aspect = size && size.height ? size.width / size.height : 16 / 9;
+      const key = `${sun.az}|${sun.el}|${heart}|${aspect.toFixed(2)}`;
       if (this.cached && this.cached.inst === inst && this.cached.spec === spec && this.cached.key === key) return this.cached.ctx;
       let config = null;
       try { config = inst?.cameraDefaults?.() || null; } catch (e) { WS.reportError('cinema: camera defaults', e); }
       config = { ...(spec?.camera || {}), ...engine.camera.config, ...(config || {}) }; // the renderer's own defaults, not what the panels moved
-      const ctx = C.context({ config, spec, sun });
+      const ctx = C.context({ config, spec, sun, heart, aspect });
       this.cached = { inst, spec, key, ctx };
       return ctx;
     }

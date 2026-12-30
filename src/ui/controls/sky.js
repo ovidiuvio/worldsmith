@@ -54,4 +54,32 @@
       },
     ],
   }]);
+
+  // ---- a nebula of one's own (only while the sky is a great cloud) ---------------------------------------------
+  CT.GROUPS.nebula = ['Nebula', 67.5];
+  const COLOURS = [
+    ['heartColour', 'Heart light', 'The colour of the brightest light in the cloud, and of what glows with it.'],
+    ['secondColour', 'Second light', 'The colour of the other light in the cloud.'],
+    ['shadeColour', 'Shadows', 'The colour of the light in the shadows and of the thin gas.'],
+  ];
+
+  CT.register('*', (ctx) => {
+    if (WS.gen.sky.mode(ctx.spec) !== 'cosmos') return [];
+    const described = WS.gen.sky.describe(ctx.spec), cloud = WS.gen.sky.CLOUDS?.[described.intent.nebula.cloud];
+    if (!cloud) return [];
+    const own = WS.gen.sky.nebulaColours(cloud);
+    const name = WS.gen.sky.KINDS.find((k) => k.id === described.kind)?.label || 'Nebula';
+    const path = (key) => 'sky.cosmos.nebula.' + key;
+    return [{
+      id: 'nebula', title: name, order: 67.5,          // (the name in the title: the pickers show the colours of this cloud)
+      actions: [
+        { label: 'Surprise me', hint: 'A new nebula: another cloud to start from, other colours and shapes.', run: (app) => app.patchMany(WS.gen.sky.randomNebula()) },
+        { label: 'New cloud', hint: 'Another cloud of this kind, with your settings.', run: (app) => app.patch('sky.seed', 1 + Math.floor(Math.random() * 999999)) },
+      ],
+      controls: [
+        ...COLOURS.filter(([key]) => Math.max(...own[key]) > 0).map(([key, label, hint]) => ({ path: path(key), label, type: 'color', def: own[key], cost: 'live', random: false, hint })),
+        ...WS.gen.sky.NEBULA.map((o) => ({ path: path(o.key), label: o.label, type: 'range', min: o.min, max: o.max, step: o.step, def: o.def, format: o.format, cost: 'live', random: false, hint: o.hint })),
+      ],
+    }];
+  });
 })();

@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { loadGenerator } from '../tools/spec-loader.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const WS = loadGenerator(root, /^src\/render\/sky-(cosmos|galaxy|nebula|stars|lens)\.js$/);
+const WS = loadGenerator(root, /^src\/render\/sky-(cosmos|galaxy|nebula|cloud|stars|lens)\.js$/);
 const { v3 } = WS.core.math;
 const MODULES = { galaxy: { prefix: 'uGal', chunks: ['skygalaxy'] }, nebula: { prefix: 'uNeb', chunks: ['skynebula'] }, stars: { prefix: 'uStar', chunks: ['skystars', 'skystarsbake'] }, lens: { prefix: 'uLens', chunks: ['skylens'] } };
 const GLUE = new Set(['uSeed', 'uLayers', 'uQuality', 'uFace', 'uFaceSize']);

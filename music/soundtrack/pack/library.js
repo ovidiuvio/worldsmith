@@ -3,6 +3,21 @@
   'use strict';
   if (window.WS && window.WS.audio && window.WS.audio.addToLibrary) window.WS.audio.addToLibrary([
     {
+      "id": "amber-canopy",
+      "name": "Amber Canopy",
+      "mood": "Soundtrack · 1:40",
+      "blurb": "Recorded music that plays as it was made, with its own intro and ending.",
+      "group": "Soundtrack",
+      "seconds": 100.3,
+      "gainDb": -1.8,
+      "lufs": -14.2,
+      "peak": -0.2,
+      "type": "audio/mpeg",
+      "bytes": 2414336,
+      "chunk": "music/soundtrack/pack/amber-canopy.js",
+      "ns": "ost"
+    },
+    {
       "id": "beneath-the-orange-cloud",
       "name": "Beneath the Orange Cloud",
       "mood": "Soundtrack · 2:41",

@@ -43,6 +43,7 @@
 //   spikes    0 | 4 | 6 | 8 (random: 4 or 6)   the number of arms of the diffraction spikes (0 = none)
 //   spikeAngle  degrees   (random) the angle of the spike pattern
 //   colour    0 .. 1.5    (1)    the saturation of the star colours: 0 = white stars
+//   size      0.5 .. 2.5  (1)    how large the dot of a star is: larger is rounder and, its peak being the same, brighter (the great clouds use it)
 //   grain     0 .. 2      (0.26) the strength of the grain of the glow
 //   hero      "none" | "open" | "globular"  (drawn: 60 % none, 24 % open, 16 % globular)   the cluster that is composed beside the planet
 //   clusters  0 .. 4      (3)    small clusters of random kinds across the sky
@@ -695,7 +696,7 @@ void skyStarsBake(SkyRay r, inout SkyAcc a) {
       const P = {
         density: num(I.density, 1, 0, 8), depth: num(I.depth, 1, 0.25, 4), band: num(I.band, 1, 0, 3), slope: num(I.slope, 1.3, 0.8, 2),
         count: num(I.count, 800, 50, 20000), colour: num(I.colour, 1, 0, 1.5), bright: num(I.bright, 1, 0.25, 4), grain: num(I.grain, 0.26, 0, 2),
-        faint: 0, floor: num(I.dust, 0.15, 0, 1), heroes: num(I.heroes, 1, 0, 4),
+        faint: 0, floor: num(I.dust, 0.15, 0, 1), heroes: num(I.heroes, 1, 0, 4), size: num(I.size, 1, 0.5, 2.5),
       };
       P.faint = num(I.faint, P.slope + 0.4, 0.8, 2.6);
       const table = layerTable(P);
@@ -750,7 +751,7 @@ void skyStarsBake(SkyRay r, inout SkyAcc a) {
         uStarNH: heroes.length, uStarHA: HA.length ? HA : [0, 0, 0, 0], uStarHB: HB.length ? HB : [0, 0, 0, 0], uStarPal: pal,
         uStarNC: clusters.length, uStarCl: clusters.length ? [].concat(...clusters) : [0, 0, 0, 0],
         uStarPar: [I.spikes === undefined ? spikeArms : Math.round(num(I.spikes, spikeArms, 0, 8)), I.spikeAngle === undefined ? spikeAngle : num(I.spikeAngle, 0, -360, 360) * DEG, 0.06, P.grain],
-        uStarJS: { table, heroes },      // not a shader uniform: read back by frame()
+        uStarJS: { table, heroes, size: P.size },      // not a shader uniform: read back by frame()
       };
       return { uniforms, key: null };
     },
@@ -759,7 +760,7 @@ void skyStarsBake(SkyRay r, inout SkyAcc a) {
       const J = ctx.layout && ctx.layout.uniforms && ctx.layout.uniforms.uStarJS;
       if (!J) return {};
       const pa = ctx.pixelAngle, res = ctx.resScale;
-      const sigma = clamp(0.56 * Math.pow(ctx.height / 1100, 0.45), 0.55, 0.95);   // = uStarSigma of sky.js
+      const sigma = clamp(0.56 * Math.pow(ctx.height / 1100, 0.45), 0.55, 0.95) * J.size;   // = uStarSigma of sky.js, times the size asked for
       const size = (ctx.sky && ctx.sky.cube && ctx.sky.cube.size) || 1024;
       const m = J.table.meta;
       const lodOf = (e) => Math.max(0, Math.log2(Math.max(e * size * 0.5, 1)));
@@ -782,6 +783,7 @@ void skyStarsBake(SkyRay r, inout SkyAcc a) {
         uStarFr: fr, uStarFx: fx,
         uStarFrame: [Math.cos(Math.min(rmax * pa * 1.1, 1.5)), lodA, lodB, marg],
         uStarFrame2: [1 / (1.8 * pa), 0, 0, 0],
+        ...(J.size === 1 ? {} : { uStarSigma: sigma }),          // (it replaces the one sky.js gives)
       };
     },
   };

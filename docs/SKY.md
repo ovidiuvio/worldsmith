@@ -26,6 +26,8 @@ Switches (spec fields, and the URL parameters of `tools/sky-lab.mjs` / the page 
 | `sky.cosmos` | `skycfg={"galaxy":{...}}` (URL-encoded JSON) | art direction: an object laid over the intent of the vista, module by module |
 | – | `skyonly=1` | development: the engine draws the sky only, no world (the sky laboratory uses it) |
 
+A vista `cloud-<id>` is one of the raymarched great clouds (section 3.5).
+
 ## 2. The data
 
 ```
@@ -69,6 +71,7 @@ A module is one file `src/render/sky-<id>.js` that registers a GLSL chunk and `W
 | `nebula` | `sky-nebula.js` | `skynebula` | `void skyNebulaLayer(SkyRay r, inout SkyAcc a)` | emission / reflection / dark nebulae (pillars, glowing clouds, bubbles), supernova remnants, planetary nebulae, Bok globules, large faint wisps; one tone control (`uNebTone`: exposure and saturation) over all their light |
 | `stars` | `sky-stars.js` | `skystars`, `skystarsbake` | `void skyStarsBake(SkyRay r, inout SkyAcc a)` (bake) and `vec3 skyStarsPixel(vec3 rd)` (per pixel) | star colour, brightness, density, clusters, named bright stars, PSFs |
 | `lens` | `sky-lens.js` | `skylens` | `vec3 skyLensDir(vec3 d, out float mag)`, `void skyLensBake(vec3 d0, SkyRay r, inout SkyAcc a)` | gravitational lensing and the object that causes it: `skyLensDir` gives the direction the light that arrives along `d` came from and the magnification `mag` of point sources there (1 = none; **`mag <= 0` = the ray ended in the lens: the bake clears everything behind it, then `skyLensBake` adds what the lens itself shines**); the same function warps the per-pixel stars. **Only a black hole bends the sky this way.** A galaxy or cluster lens is far beyond our stars and clouds, so it bends only the galaxies behind it (`lnSmoothDir`, inside `skyLensBake`) |
+| (cloud) | `sky-cloud.js` | `skycloud` (and `skycloudbase`, `skycloudskin`) | `void skyCloudLayer(SkyRay r, inout SkyAcc a)` | the raymarched great clouds, in the place of `nebula` when the vista names one (section 3.5) |
 | (glue) | `sky-cosmos.js` | `skycosmos` | `SkyRay`, `SkyAcc`, `skyAccInit()`, `skyOver(inout a, E, T, dens)` | the order, the bake shader, the layout, the per-frame uniforms |
 
 **Boundaries.**  Each module keeps to its own file (it may add more chunks there); the glue is `sky.js`, `sky-cosmos.js` and `sky-kinds.js`.
@@ -130,6 +133,49 @@ Reserved words: `sample`, `filter`, `common`, `input`, `output`, `half`, `active
 Loops with non-constant bounds are fine and compile *much* faster than unrolled ones; a function called from many places is inlined by ANGLE: keep the bake shader's total size modest
 (the four modules together should compile in well under ~3 s).  Cube-face seams: sample any 3D noise by *direction* (not by face uv) so there are no seams.
 Anti-alias by `r.fp` (fade detail below a texel instead of aliasing it; the preview bake is 256² and its texels are 6× larger than ultra's).
+
+### 3.5 The great clouds (raymarched)
+
+The vistas `cloud-*` are not drawn by the nebula module.  A cloud is a volume of dust all round the viewer, lit by a few fires, and every
+texel of the sky cube marches a ray through it (`src/render/sky-cloud.js`; the numbers of each cloud are in `src/gen/sky-clouds.js`).
+`nebula.cloud` in the intent names one: the pass `cloud` then takes the place of `nebula` in the bake and lays the cloud over the galaxy.
+
+There are seventeen: `storm furnace rose crown abyss echo fen hollow burst rift columns embers cliffs pillars frost amber dawn`.
+
+* **Boxes.**  Three 3D textures are worked out first: `grain` (256^3 RGBA8, noise), `shapes` and `shadows` (192^3 RGBA16F, 128^3 at low
+  and medium).  They take about 180 MB of video memory, freed when the sky is done unless a sharp copy still needs them.  A light echo
+  also lists where its pulses cross each ray (the define `CL_PULSES`).
+* **Exposure.**  Each sky is read before it is baked: 2048 rays over the ring round the world in the default view (`uClMeterOn`).
+  A cloud brighter there than the limits (`LIMITS` in `sky-cloud.js`: nine tenths below 0.20, 99 % below 0.32, in the light the clouds
+  were painted in) is dimmed to them, never below 0.12; a darker one is shown as painted.  Without this, a seed whose cloud stands close
+  to a fire washes out half the picture.
+* **Order on the queue.**  The sky shows at once without the cloud; then the boxes and a 256 cube with the cloud; then the sharp copy
+  where the camera looks; and the sky's own cube *behind* the planet's bake (`TaskQueue` tasks with `idle`, which run in small batches
+  so that frames stay smooth).
+* **The sharp copy.**  A cloud has structure down to a screen pixel.  Its colour is baked into a second cube (RGB10_A2, light on a log
+  scale, alpha 1 where baked) sized to the screen: texels about 1.75 pixels, up to 2048 at medium and 4096 above, none at low.  Only
+  the tiles the camera sees are baked, and newly seen ones when it turns (a whole 4096 cube is 100 million texels and took minutes).
+  With it the sky's own cube is 512: it lights the world and fills in until a tile is there.  Offline renders bake what they see at once.
+  The sky counts as complete once all in sight is sharp.
+* **Memory.**  While a cloud sky is shown, up to about 610 MB of video memory: the sharp copy (400 MB at 4096), the boxes (180 MB, kept
+  to bake what comes into view), the small cube and scratch.
+* **The limb.**  Over a cloud the densest air and the clouds seen edge-on would draw a black ring round a world, and the air a red one:
+  the composite lets the sky through more evenly past the edge of the disc (`uSkySoft`, 1 only under a cloud sky).
+* **Composition.**  The whole sky is turned so that the cloud's first fire stands at `nebula.cloudAt` beside the world.  The sky seed
+  gives another cloud of the same kind (the noise shifted, the fires turned, stronger or weaker); `nebula.cloudVariant: 0` shows it as it
+  is written down, `nebula.cloudTurn: false` leaves its own orientation, `nebula.brightness` is its exposure.
+* **Colour.**  The clouds were drawn under the ACES film curve.  The pass writes the light that the default tone map (AgX) shows as those
+  colours (`tonemapAgxInverse` in `src/shaders/common.js`); with `aces` or `neutral` chosen under Rendering they look different.
+* **Weight 0.**  A world's own choice never lands on a cloud, so no existing sky changed when they were added.
+* **Stars.**  A cloud sky asks the stars module for many round stars (`density` 2.4, `size` 1.3, no spiked stars or clusters, as the
+  clouds were painted), and its cloud pass thins the stars behind the dust (30 % of them stand before it, or a viewer deep
+  inside would see none) and leaves their colour alone.
+* **Distance.**  `nebula.distance` from -1 to 1 moves the cloud, not the viewer (its dust with the noise it is cut from, its near
+  fires): at -1 the viewer is at its middle, the windows closed and the second fire brighter; at 1 it is off along its heart, seen
+  whole from outside, with a window into it.  0 is the cloud as written.
+* **Options.**  Tune shows a group with the cloud's name (`src/ui/controls/sky.js`): the colours of its lights and shadows, fifteen
+  sliders of distance, shape and composition, *Surprise me* and *New cloud*.  They write `sky.cosmos.nebula.<key>`, so they travel in links and
+  planet files; `src/gen/sky-cloud-options.js` lays them over the cloud.  While a changed cloud bakes, the old one stays on screen.
 
 ## 4. Photometric ladder
 
@@ -220,7 +266,8 @@ Score each criterion 0–10 on pictures at ultra; the first four decide.
 
 ## 9. Vistas
 
-A *vista* (`WS.gen.sky.KINDS`) is a recipe of intents; the 13 vistas are:
+A *vista* (`WS.gen.sky.KINDS`) is a recipe of intents.  Thirteen can be a world's own choice; the seventeen `cloud-*` vistas (section 3.5)
+have the weight 0 and are only chosen by name:
 
 | id | label | what it shows | weight |
 |---|---|---|---|
@@ -263,6 +310,12 @@ Measured on an Apple M4 Max (ANGLE/Metal, Ultra: 1536 texels per face, 1080p):
 | whole bake, mean of seven skies | about 0.74 s |
 | the very first sky on a machine (shader compile, first draws, bake) | about 3.1 s |
 | per-pixel sky pass, one 1080p frame | about 1.75 ms |
+
+The great clouds cost far more than the other vistas, which is why they are only chosen by name.  On the same machine, at High with a
+1927 x 2180 picture (Rose): the cloud shows 0.5 s after the bake starts, what the camera sees is sharp after 1.5 s, a turn of 26 degrees
+is sharp again in 1.0 s, and the 512 cube behind is done after 5.4 s.  A whole 1536 cube (Ultra without a sharp copy) takes 3 to 6 s,
+above the budget of section 6.  Their pass compiles in about 1.1 s; its size for a slow compiler is about 7 500 tokens (8 600 with
+pulses).  Nothing about them has been measured on Windows.
 
 Known limits: one cube texel is about 2.3 screen pixels in a 35 degree view (about 9 in an 8K film frame), so glows, nebulae and remnant threads are soft there and only the stars are crisp; the nebulae still look painted rather than photographic up close; a hand-picked black hole on a sky whose main nebula fills that side winds the nebula into rings (physically right, but it looks busy); round any black hole the faint sky straight behind it shows as a dim ring (the Einstein ring).
 
