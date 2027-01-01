@@ -5,10 +5,22 @@
     "mood": "Soundtrack · 1:40",
     "blurb": "Recorded music that plays as it was made, with its own intro and ending."
   },
+  "Amber_Canyon.mp3": {
+    "ns": "ost",
+    "group": "Soundtrack",
+    "mood": "Soundtrack · 2:15",
+    "blurb": "Recorded music that plays as it was made, with its own intro and ending."
+  },
   "Beneath_the_Orange_Cloud.mp3": {
     "ns": "ost",
     "group": "Soundtrack",
     "mood": "Soundtrack · 2:41",
+    "blurb": "Recorded music that plays as it was made, with its own intro and ending."
+  },
+  "Cosmic_Nebula.mp3": {
+    "ns": "ost",
+    "group": "Soundtrack",
+    "mood": "Soundtrack · 2:12",
     "blurb": "Recorded music that plays as it was made, with its own intro and ending."
   },
   "Crossing_the_Ring_Plane.mp3": {
@@ -17,10 +29,22 @@
     "mood": "Soundtrack · 6:00",
     "blurb": "Recorded music that plays as it was made, with its own intro and ending."
   },
+  "Golden_Sepia.mp3": {
+    "ns": "ost",
+    "group": "Soundtrack",
+    "mood": "Soundtrack · 2:16",
+    "blurb": "Recorded music that plays as it was made, with its own intro and ending."
+  },
   "Orbiting_the_Silent_Green.mp3": {
     "ns": "ost",
     "group": "Soundtrack",
     "mood": "Soundtrack · 1:03",
+    "blurb": "Recorded music that plays as it was made, with its own intro and ending."
+  },
+  "Pale_Mist.mp3": {
+    "ns": "ost",
+    "group": "Soundtrack",
+    "mood": "Soundtrack · 2:35",
     "blurb": "Recorded music that plays as it was made, with its own intro and ending."
   },
   "Signals_from_the_Night_Side.mp3": {

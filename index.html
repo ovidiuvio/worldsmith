@@ -8,7 +8,8 @@
 <style>
   :root { color-scheme: dark; }
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
-  #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; }
+  /* a film or render has its own frame shape: letterbox it instead of stretching it to the window */
+  #view { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; outline: none; }
 </style>
 </head>
 <body>
@@ -117,6 +118,7 @@
 <script src="src/audio/audio.js"></script>
 <script src="src/audio/tracks.js"></script>
 <script src="src/audio/library.js"></script>
+<script src="src/audio/own.js"></script>
 <script src="music/soundtrack/pack/library.js"></script><!-- the soundtrack that ships with the app -->
 <script src="music/pack/library.js"></script><!-- your own tracks, written by tools/pack-music.mjs; not there until then -->
 <!-- cinematic camera: shots, observation patterns, director -->

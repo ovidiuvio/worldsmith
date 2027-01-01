@@ -12,9 +12,13 @@ You may share and adapt the tracks, also commercially, if you give credit, for e
 | track | length |
 |---|---|
 | Amber Canopy | 1:40 |
+| Amber Canyon | 2:15 |
 | Beneath the Orange Cloud | 2:41 |
+| Cosmic Nebula | 2:12 |
 | Crossing the Ring Plane | 6:00 |
+| Golden Sepia | 2:16 |
 | Orbiting the Silent Green | 1:03 |
+| Pale Mist | 2:35 |
 | Signals from the Night Side | 1:28 |
 | The Azure Hemisphere | 1:33 |
 | Weight Of The Near Star | 2:37 |

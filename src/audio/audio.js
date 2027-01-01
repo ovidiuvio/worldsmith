@@ -640,6 +640,18 @@
     return true;
   };
 
+  /** take a file track off the list. When it was the selected one, the selection moves to `auto` */
+  A.undefineFile = (id) => {
+    if (!defs.get(id)?.file) return false;
+    if (state.track === id) A.select('auto');           // while it is still defined: playing music crossfades away from it
+    defs.delete(id);
+    decoded.delete(id);
+    const at = A.tracks.findIndex((t) => t.id === id);
+    if (at >= 0) A.tracks.splice(at, 1);
+    emit();
+    return true;
+  };
+
   /** the encoded bytes as a private ArrayBuffer (decodeAudioData takes its argument away, and the loader may hand out the same one) */
   async function fileBytes(def) {
     let data = await def.load();

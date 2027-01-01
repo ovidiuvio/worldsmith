@@ -13,7 +13,8 @@ What the app does beyond looking at a planet. For the code, see [ARCHITECTURE.md
 
 **Export → Video** records the 3D view in real time, up to 8K, as WebM (VP9, VP8 or AV1), MP4 (H.264 or H.265/HEVC)
 or MKV (VP9), depending on what the browser and GPU can encode. It captures the canvas directly, so the interface,
-cursor and overlays never appear in the recording. The same API is available as
+cursor and overlays never appear in the recording. It starts at 4K (3840 × 2160, or 2160 × 3840 in a tall window) MP4
+with H.264 where the browser and GPU allow it, and the Cinema tab films with the same settings. The same API is available as
 `WS.app.recordVideo({fps, longEdge, format})`, which resolves to a handle with `stop()` and `discard()`.
 
 ## Sky
@@ -112,10 +113,17 @@ The **music** is generated, never loops and differs for every world: choose a tr
 Music, or with the ♪ button in the top bar), or **Auto** to fit the world on screen. Whatever is chosen is recorded into videos
 and films (WebM with Opus, MP4 with AAC). **Hear it on the speakers** off keeps the sound out of the room but in the file.
 
-**The soundtrack.** Seven recorded tracks ship with the app, listed under *Soundtrack* beside the generated ones
+**The soundtrack.** Twelve recorded tracks ship with the app, listed under *Soundtrack* beside the generated ones
 ([music/soundtrack](../music/soundtrack/LICENSE.md), CC BY 4.0). A film can be fitted to any of them.
 
-**Your own music.** Put music files in a folder (the files stay where they are) and pack them:
+**Your own music.** In the Cinema tab, **Add music** takes audio files (MP3, M4A, Ogg, Opus, WAV, FLAC: whatever the browser
+can play, up to 80 MB each), and dropping them on the page does the same. They appear under *Your music*, level-matched to the
+generated tracks, and a copy is kept in this browser, so they are still there after a reload; the **×** on a track removes that
+copy and leaves your file alone. Nothing is uploaded. Clearing the site's data clears them, and where a browser will not store
+them they last until the page is closed.
+
+To have tracks travel with the page instead (a build to hand to someone, or a render from the command line), put them in a folder
+(the files stay where they are) and pack them:
 
 ```bash
 node tools/pack-music.mjs --from /path/to/my/music
@@ -126,8 +134,8 @@ the music** sets the pace so a pattern ends when the track does. The tool writes
 chunk per track, because a page opened from `file://` cannot fetch audio files but can load scripts. The folder is
 git-ignored; without it the browser console reports one missing file, which is harmless. `node build.mjs` copies the
 music chunks to `dist/music/`: keep that folder next to the html. A `library.json` beside your files can rename a track or
-give it a mood and a blurb. From the command line and from code your tracks are named `my:<id>` and the soundtrack's
-`ost:<id>` (`--music ost:weightless-horizon`).
+give it a mood and a blurb. From the command line and from code your packed tracks are named `my:<id>` and the soundtrack's
+`ost:<id>` (`--music ost:weightless-horizon`); tracks added in the app are `own:<id>`.
 
 From code: `WS.app.cinema.play('flyby')`, `.film('grand', {longEdge: 3840, fps: 60, format: 'h265'})`, `.seek('descent', 30)`;
 `WS.audio.select('auto'); await WS.audio.play()`; `WS.app.recordVideo({music: false})` for a silent video.

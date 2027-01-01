@@ -44,6 +44,11 @@
 /* four tabs share the inspector's width: labels only */
 #ui .ws-tabs .ws-tab .ws-ico { display: none; }
 #ui .ws-tabs .ws-tab { letter-spacing: 0.12em; padding: 0 2px; }
+/* a track the user added: its row, with the button that removes it */
+.ws-own-row { position: relative; display: grid; }
+.ws-own-row + .ws-own-row { border-top: 1px solid var(--ws-line); }
+.ws-own-row .ws-pick-head { padding-right: 28px; }
+.ws-own-row .ws-own-remove { position: absolute; top: 5px; right: 5px; width: 24px; height: 24px; min-height: 0; padding: 0; }
 `;
   let styled = null;
   const injectStyles = () => {
@@ -69,12 +74,38 @@
     return s.track === 'auto' ? `Auto · ${s.resolved ? trackName(s.resolved) : 'the world'}` : trackName(s.track);
   }
 
+  /** add the user's own audio files (the Add music button, or files dropped on the page) and select the first of them */
+  async function addMusic(ui, files) {
+    const audio = WS.audio, list = Array.from(files || []);
+    if (!audio?.supported || !audio.own || !list.length) return;
+    const many = (n, one) => (n === 1 ? one : `${n} tracks`);
+    ui.toast({ title: 'Adding your music\u2026', timeout: 60000, key: 'music-add' });
+    const { added, known, failed, unsaved } = await audio.own.add(list);
+    const pick = added[0] || known[0];
+    if (pick && !ui.app.engine.recording && !ui.busy) audio.select(pick);   // never change the music of a film that is being made
+    const title = added.length ? `Added ${many(added.length, trackName(added[0]))}` : known.length ? 'Already in your music' : 'Nothing was added';
+    const notes = [
+      !added.length ? null : unsaved.length ? 'This browser would not store it, so it lasts until the page is closed.' : 'Kept in this browser, so it is still here after a reload.',
+      ...failed.map((f) => `${f.name}: ${f.reason}.`),
+    ].filter(Boolean);
+    ui.toast({ kind: failed.length || unsaved.length ? 'error' : 'ok', title, message: notes.join(' ') || undefined, timeout: failed.length || unsaved.length ? 9000 : 4000, key: 'music-add' });
+  }
+
   /** a chooser for the Export tab: the same selection as the Cinema tab's music list */
   function musicField(ui) {
     const audio = WS.audio;
-    const options = musicOptions().map((t) => ({ value: t.id, label: t.id === 'auto' ? 'Auto (fits the world)' : t.name }));
+    const optionsNow = () => musicOptions().map((t) => ({ value: t.id, label: t.id === 'auto' ? 'Auto (fits the world)' : t.name }));
+    const options = optionsNow();
     const field = ui.selectField({ label: 'Music', options, value: audio?.state?.track || 'off', onChange: (v) => audio?.select(v) });
-    audio?.on?.('change', () => field.set(audio.state.track));
+    const select = field.el.querySelector('select');
+    audio?.on?.('change', () => {
+      const next = optionsNow();
+      if (next.map((o) => o.value).join() !== options.map((o) => o.value).join()) {   // tracks were added or removed
+        options.splice(0, options.length, ...next);
+        select.replaceChildren(...options.map((o, i) => ui.h('option', { value: String(i) }, o.label)));
+      }
+      field.set(audio.state.track);
+    });
     if (!audio?.supported) field.el.classList.add('ws-hidden');
     return field;
   }
@@ -383,7 +414,18 @@
     const level = h('div', { class: 'ws-level', role: 'meter', 'aria-label': 'Music level' }, levelFill);
     const musicButton = ui.button({ label: 'Play music', icon: 'music', cls: 'ws-btn--block', onClick: () => toggleMusic() });
     const musicNote = h('p', { class: 'ws-note' });
-    music.body.append(trackList, volume.el, speakers.el, level, musicButton, musicNote);
+    const picker = h('input', { type: 'file', accept: 'audio/*,.mp3,.m4a,.aac,.ogg,.oga,.opus,.wav,.flac,.webm', class: 'ws-sr', tabindex: '-1' });
+    picker.multiple = true;
+    picker.addEventListener('change', () => { const files = Array.from(picker.files); picker.value = ''; addMusic(ui, files); });
+    const addButton = ui.button({ label: 'Add music', icon: 'file', cls: 'ws-btn--block', title: 'Add your own audio files, or drop them on the page. They stay on this computer.', onClick: () => picker.click() });
+    music.body.append(trackList, addButton, picker, volume.el, speakers.el, level, musicButton, musicNote);
+
+    function removeMusic(t) {
+      if (engine.recording || ui.busy) { ui.toast({ title: 'Wait until the film or export is done' }); return; }
+      audio.own.remove(t.id).then(
+        () => ui.toast({ kind: 'ok', title: `Removed ${t.name}`, message: 'The file it came from is untouched.', timeout: 3200 }),
+        (e) => ui.toast({ kind: 'error', title: `${t.name} could not be removed`, message: String((e && e.message) || e) }));
+    }
 
     /** start the music and say so when it cannot start (a blocked browser, or a track of your own whose chunk is missing) */
     function startMusic() {
@@ -392,7 +434,8 @@
         if (!ok && audio.state.track !== 'off' && !audio.state.playing) {
           ui.toast({
             kind: 'error', title: 'The music could not start', timeout: 9000, key: 'music-fail',
-            message: picked?.file ? 'The track could not be loaded. Keep the music folder next to the page (tools/pack-music.mjs rebuilds it).' : 'Browsers start sound only after a click on the page: click once and try again.',
+            message: audio.own?.has(picked?.id) ? 'The file could not be played. Remove it and add it again.'
+              : picked?.file ? 'The track could not be loaded. Keep the music folder next to the page (tools/pack-music.mjs rebuilds it).' : 'Browsers start sound only after a click on the page: click once and try again.',
           });
         }
         return ok;
@@ -408,7 +451,9 @@
         const group = !t.id || t.id === 'off' || t.id === 'auto' ? null : t.file ? (t.group || 'Your music') : hasFiles ? 'Generated for the world' : null;
         if (group && group !== heading) rows.push(h('div', { class: 'ws-pick-group' }, group));
         if (group) heading = group;
-        rows.push(trackRow(t, s));
+        const row = trackRow(t, s);
+        rows.push(!audio.own?.has(t.id) ? row : h('div', { class: 'ws-own-row' }, row,
+          ui.button({ label: `Remove ${t.name}`, icon: 'close', iconOnly: true, variant: 'quiet', cls: 'ws-own-remove', onClick: () => removeMusic(t) })));
       }
       trackList.replaceChildren(...rows);
     }
@@ -436,7 +481,7 @@
     function musicSync() {
       if (!audio?.supported) { music.el.classList.add('ws-hidden'); return; }
       const s = audio.state;
-      const key = `${s.track}|${s.resolved}|${s.loading || ''}`;
+      const key = `${s.track}|${s.resolved}|${s.loading || ''}|${audio.tracks.map((t) => t.id).join()}`;
       if (trackList.dataset.key !== key) { trackList.dataset.key = key; buildTracks(); }
       volume.set(s.volume);
       speakers.set(s.monitor);
@@ -564,5 +609,5 @@
     return { el, refresh, update: refresh, tick };
   }
 
-  UI.cinema = { createPanel, musicField, musicLabel, musicOptions };
+  UI.cinema = { createPanel, addMusic, musicField, musicLabel, musicOptions };
 })();
