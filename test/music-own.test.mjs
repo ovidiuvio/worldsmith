@@ -10,17 +10,19 @@ import { loadGenerator } from '../tools/spec-loader.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const plain = (v) => JSON.parse(JSON.stringify(v));
 const file = (name, { type = 'audio/mpeg', size = 1000 } = {}) => ({ name, type, size, arrayBuffer: async () => new ArrayBuffer(8) });
+/** an IndexedDB stand-in: add refuses a taken id as IndexedDB does */
 const memory = (kept = new Map()) => ({
   kept,
   all: async () => [...kept.values()],
-  put: async (r) => { kept.set(r.id, r); },
+  add: async (r) => { if (kept.has(r.id)) throw Object.assign(new Error('Key already exists'), { name: 'ConstraintError' }); kept.set(r.id, r); },
   delete: async (id) => { kept.delete(id); },
 });
 
-/** a page with nothing added yet, over this store */
+/** a page with nothing added yet, over this store; `copy` marks the page's own copy of a file */
 function page(store = memory()) {
   const A = loadGenerator(root, /^src\/audio\/(audio|own)\.js$/).audio;
   A.own.store = store;
+  A.own.copy = async (f) => ({ ...f, copied: true });
   A.own.analyse = async () => ({ seconds: 61.5, gainDb: -2.4 });
   return A;
 }
@@ -33,6 +35,7 @@ test('an added file is a track of its own group, selectable and stored', async (
   assert.deepEqual(plain([t.name, t.group, t.seconds, t.file]), ['My Song', 'Your music', 61.5, true]);
   assert.equal(A.own.has('own:my-song'), true);
   assert.equal(store.kept.get('own:my-song').gainDb, -2.4);
+  assert.equal(store.kept.get('own:my-song').data.copied, true, 'the stored bytes are a copy, not the picked file');
   A.select('own:my-song');
   assert.equal(A.state.track, 'own:my-song');
 });
@@ -52,13 +55,31 @@ test('two additions at once do not share an id', async () => {
 
 test('what cannot be taken is said and left out', async () => {
   const A = page();
-  A.own.analyse = async (f) => { if (f.name === 'broken.mp3') throw new Error('bad data'); return { seconds: 1, gainDb: 0 }; };
+  A.own.analyse = async (f) => {
+    if (f.name === 'broken.mp3') throw new Error('bad data');
+    if (f.name === 'mix.mp3') throw Object.assign(new Error('too long'), { reason: 'longer than 30 minutes' });
+    return { seconds: 1, gainDb: 0 };
+  };
+  A.own.copy = async (f) => { if (f.name === 'moved.mp3') throw new Error('NotReadableError'); return f; };
   const r = plain(await A.own.add([
-    file('notes.txt', { type: 'text/plain' }), file('clip.webm', { type: 'video/webm' }), file('huge.wav', { type: 'audio/wav', size: 100 * 1048576 }),
-    file('broken.mp3'), file('untyped.opus', { type: '' }),
+    file('notes.txt', { type: 'text/plain' }), file('movie.mp4', { type: 'video/mp4' }), file('huge.wav', { type: 'audio/wav', size: 100 * 1048576 }),
+    file('broken.mp3'), file('mix.mp3'), file('moved.mp3'), file('untyped.opus', { type: '' }), file('voice.webm', { type: 'video/webm' }),
   ]));
-  assert.deepEqual(r.added, ['own:untyped']);
-  assert.deepEqual(r.failed.map((f) => f.name), ['notes.txt', 'clip.webm', 'huge.wav', 'broken.mp3']);
+  assert.deepEqual(r.added, ['own:untyped', 'own:voice'], 'an audio .webm is typed as video, and is taken');
+  assert.deepEqual(r.failed, [
+    { name: 'notes.txt', reason: 'not an audio file' }, { name: 'movie.mp4', reason: 'not an audio file' },
+    { name: 'huge.wav', reason: 'larger than 80 MB' }, { name: 'broken.mp3', reason: 'this browser cannot play it' },
+    { name: 'mix.mp3', reason: 'longer than 30 minutes' }, { name: 'moved.mp3', reason: 'it could not be read' },
+  ]);
+});
+
+test('another tab that stored the same id first is never overwritten', async () => {
+  const store = memory(), A = page(store);
+  store.kept.set('own:song', { id: 'own:song', name: 'Song', size: 5, data: 'other tab' });   // stored after this page listed its tracks
+  const r = plain(await A.own.add([file('Song.mp3')]));
+  assert.deepEqual(r.added, ['own:song-2']);
+  assert.equal(store.kept.get('own:song').data, 'other tab');
+  assert.equal(store.kept.get('own:song-2').name, 'Song');
 });
 
 test('stored tracks are listed again after a reload, in the order they were added', async () => {
@@ -94,11 +115,19 @@ test('only file tracks can be taken off the list', () => {
 });
 
 test('a browser that will not store still plays the track until the page is closed', async () => {
-  const A = page({ all: async () => [], put: async () => { throw new Error('quota'); }, delete: async () => {} });
+  const A = page({ all: async () => [], add: async () => { throw new Error('quota'); }, delete: async () => {} });
   const r = plain(await A.own.add([file('a.mp3')]));
   assert.deepEqual([r.added, r.unsaved], [['own:a'], ['own:a']]);
   const B = page(null);
   assert.deepEqual(plain((await B.own.add([file('b.mp3')])).unsaved), ['own:b']);
+});
+
+test('a track that was never stored can be removed where the store does not open', async () => {
+  const broken = async () => { throw new Error('the database could not be opened'); };
+  const A = page({ all: broken, add: broken, delete: broken });
+  await A.own.add([file('a.mp3')]);
+  assert.equal(await A.own.remove('own:a'), true);
+  assert.equal(A.own.has('own:a'), false);
 });
 
 test('a track whose stored copy cannot be deleted stays listed', async () => {
@@ -121,4 +150,6 @@ test('loudness follows BS.1770: a stereo 997 Hz sine peaking at -20 dBFS reads -
   assert.ok(Math.abs(A.own.loudness([padded, padded], rate).lufs + 20) < 0.3, 'the silent 10 s do not pull it down');
   assert.equal(A.own.loudness([new Float32Array(rate)], rate).lufs, -Infinity);
   assert.equal(A.own.gainFor({ lufs: -Infinity, peak: -Infinity }), -3);
+  const low = Float32Array.from({ length: 22050 * 5 }, (_, i) => amp * Math.sin((2 * Math.PI * 997 * i) / 22050));
+  assert.ok(Math.abs(A.own.loudness([low, low], 22050).lufs + 20) < 0.1, 'the same at the rate tracks are measured at');
 });

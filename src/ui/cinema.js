@@ -78,11 +78,13 @@
   async function addMusic(ui, files) {
     const audio = WS.audio, list = Array.from(files || []);
     if (!audio?.supported || !audio.own || !list.length) return;
+    // measuring a track takes the main thread in slices: a video being recorded, or an export, would lose frames to it
+    if (ui.app.engine.recording || ui.busy) { ui.toast({ title: 'Add your music when the recording or export is done', key: 'music-add' }); return; }
     const many = (n, one) => (n === 1 ? one : `${n} tracks`);
     ui.toast({ title: 'Adding your music\u2026', timeout: 60000, key: 'music-add' });
     const { added, known, failed, unsaved } = await audio.own.add(list);
     const pick = added[0] || known[0];
-    if (pick && !ui.app.engine.recording && !ui.busy) audio.select(pick);   // never change the music of a film that is being made
+    if (pick && !ui.app.engine.recording && !ui.busy) audio.select(pick);   // never change the music of a film that started meanwhile
     const title = added.length ? `Added ${many(added.length, trackName(added[0]))}` : known.length ? 'Already in your music' : 'Nothing was added';
     const notes = [
       !added.length ? null : unsaved.length ? 'This browser would not store it, so it lasts until the page is closed.' : 'Kept in this browser, so it is still here after a reload.',

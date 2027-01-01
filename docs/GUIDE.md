@@ -13,8 +13,9 @@ What the app does beyond looking at a planet. For the code, see [ARCHITECTURE.md
 
 **Export → Video** records the 3D view in real time, up to 8K, as WebM (VP9, VP8 or AV1), MP4 (H.264 or H.265/HEVC)
 or MKV (VP9), depending on what the browser and GPU can encode. It captures the canvas directly, so the interface,
-cursor and overlays never appear in the recording. It starts at 4K (3840 × 2160, or 2160 × 3840 in a tall window) MP4
-with H.264 where the browser and GPU allow it, and the Cinema tab films with the same settings. The same API is available as
+cursor and overlays never appear in the recording. It starts at 4K MP4 with H.264 where the browser and GPU allow it: the
+window's shape within 3840 × 2160 (2160 × 3840 when the window is tall), so a 16:9 window gives 3840 × 2160 and a 4:3 one
+2880 × 2160. The Cinema tab films with the same settings. The same API is available as
 `WS.app.recordVideo({fps, longEdge, format})`, which resolves to a handle with `stop()` and `discard()`.
 
 ## Sky
@@ -116,8 +117,8 @@ and films (WebM with Opus, MP4 with AAC). **Hear it on the speakers** off keeps 
 **The soundtrack.** Twelve recorded tracks ship with the app, listed under *Soundtrack* beside the generated ones
 ([music/soundtrack](../music/soundtrack/LICENSE.md), CC BY 4.0). A film can be fitted to any of them.
 
-**Your own music.** In the Cinema tab, **Add music** takes audio files (MP3, M4A, Ogg, Opus, WAV, FLAC: whatever the browser
-can play, up to 80 MB each), and dropping them on the page does the same. They appear under *Your music*, level-matched to the
+**Your own music.** In the Cinema tab, **Add music** takes audio files (MP3, M4A, Ogg, Opus, WebM, WAV, FLAC: whatever the
+browser can play, up to 30 minutes and 80 MB each), and dropping them on the page does the same. They appear under *Your music*, level-matched to the
 generated tracks, and a copy is kept in this browser, so they are still there after a reload; the **×** on a track removes that
 copy and leaves your file alone. Nothing is uploaded. Clearing the site's data clears them, and where a browser will not store
 them they last until the page is closed.
