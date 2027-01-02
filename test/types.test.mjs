@@ -145,6 +145,9 @@ test('the look list splits into named sections without losing or repeating a loo
     const values = (list) => plain(list.map(([v]) => v)).sort();
     assert.deepEqual(values(WS.gen.lookSections(t.id).flatMap((s) => s.options)), values(WS.gen.lookOptions(t.id)), t.id);
   }
+  const sections = plain(WS.gen.lookSections('archipelago'));
+  assert.deepEqual(sections.map((s) => s.label), ['', 'Earth landscapes', 'Other suns and skies', 'Imagined worlds', 'Art and craft']);
+  assert.deepEqual(sections[0].options.map(([v]) => v), ['default', 'classic']);
   assert.deepEqual(plain(WS.gen.lookSections('barren').map((s) => s.label)), ['']);
 });
 
