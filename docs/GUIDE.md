@@ -123,6 +123,13 @@ generated tracks, and a copy is kept in this browser, so they are still there af
 copy and leaves your file alone. Nothing is uploaded. Clearing the site's data clears them, and where a browser will not store
 them they last until the page is closed.
 
+**The part that plays.** When a recorded track is chosen (the soundtrack, or your own), the Cinema tab shows where it starts
+and ends and its **Level**. Drag **Start at** and **End at**, or play the track and press **Start here** or **End here** at the
+moment you want; the music moves there at once, and the track's row shows the length that plays. Music that lasts longer than
+the part goes back to its start. Videos, films and offline renders play the same part, and **Fit the film to the music** fits
+the film to it. **Level** makes the track up to 12 dB louder or quieter than the level it was matched to. **Whole track** goes
+back to all of it. The choice is kept for each track in this browser, and cannot change while a recording or export runs.
+
 To have tracks travel with the page instead (a build to hand to someone, or a render from the command line), put them in a folder
 (the files stay where they are) and pack them:
 

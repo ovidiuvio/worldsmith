@@ -49,6 +49,9 @@
 .ws-own-row + .ws-own-row { border-top: 1px solid var(--ws-line); }
 .ws-own-row .ws-pick-head { padding-right: 28px; }
 .ws-own-row .ws-own-remove { position: absolute; top: 5px; right: 5px; width: 24px; height: 24px; min-height: 0; padding: 0; }
+/* the part of a recorded track that plays */
+.ws-cut { display: flex; flex-direction: column; gap: 8px; padding: 10px 11px; border: 1px solid var(--ws-line); border-radius: 5px; background: rgba(8, 12, 21, 0.4); }
+.ws-cut .ws-meta-line span:last-child { color: var(--ws-accent); }
 `;
   let styled = null;
   const injectStyles = () => {
@@ -420,12 +423,69 @@
     picker.multiple = true;
     picker.addEventListener('change', () => { const files = Array.from(picker.files); picker.value = ''; addMusic(ui, files); });
     const addButton = ui.button({ label: 'Add music', icon: 'file', cls: 'ws-btn--block', title: 'Add your own audio files, or drop them on the page. They stay on this computer.', onClick: () => picker.click() });
-    music.body.append(trackList, addButton, picker, volume.el, speakers.el, level, musicButton, musicNote);
+
+    // the part of a recorded track that plays, and its level: kept per track in the preferences, applied before anything plays
+    prefs.cuts = prefs.cuts && typeof prefs.cuts === 'object' ? prefs.cuts : {};
+    if (audio?.setCut) for (const [id, c] of Object.entries(prefs.cuts)) audio.setCut(id, c);
+    const exact = (s) => { const m = Math.floor(s / 60), r = s - m * 60; return `${m}:${r.toFixed(1).padStart(4, '0')}`; };
+    const cutTarget = () => { const id = audio?.state?.track; return id && audio.cutOf?.(id) ? id : null; };
+    const locked = () => !!(engine.recording || ui.busy || rendering);   // a cut never moves under a film, a video or a render
+    function setCut(change) {
+      const id = cutTarget();
+      if (!id) return;
+      if (locked()) { ui.toast({ title: 'Change the track when the recording or export is done' }); cutSync(); return; }
+      audio.setCut(id, change);
+      const c = audio.cutOf(id);
+      if (change === null || (c.start === 0 && c.end === null && c.trimDb === 0)) delete prefs.cuts[id];
+      else prefs.cuts[id] = { start: +c.start.toFixed(2), end: c.end === null ? null : +c.end.toFixed(2), trimDb: c.trimDb };
+      save();
+      cutSync();
+    }
+    function markHere(which) {
+      const id = cutTarget(), at = audio.position();
+      if (!at || at.id !== id) { ui.toast({ title: 'Play the track, then mark where it should ' + which, key: 'cut-mark' }); return; }
+      setCut({ [which]: +at.seconds.toFixed(2) });
+    }
+    const cutLine = h('div', { class: 'ws-meta-line' }, h('span'), h('span'));
+    const startSlider = ui.slider({ label: 'Start at', min: 0, max: 1, step: 0.1, value: 0, format: exact, hint: 'Where the track begins in music, videos and films. Double-click to go back to the beginning.',
+      onInput: () => cutText(), onChange: (v) => setCut({ start: v }), onReset: () => setCut({ start: 0 }) });
+    const endSlider = ui.slider({ label: 'End at', min: 0, max: 1, step: 0.1, value: 1, format: exact, hint: 'Where the track ends; music that lasts longer goes back to the start. Double-click to play to the end.',
+      onInput: () => cutText(), onChange: (v) => { const c = audio.cutOf(cutTarget()); setCut({ end: c && v >= c.duration - 0.05 ? null : v }); }, onReset: () => setCut({ end: null }) });
+    const trimSlider = ui.slider({ label: 'Level', min: -12, max: 12, step: 0.5, value: 0, origin: 0, format: (v) => `${v > 0 ? '+' : ''}${v.toFixed(1)} dB`,
+      hint: 'Louder or quieter than the level it was matched to. Double-click for 0 dB.', onChange: (v) => setCut({ trimDb: v }), onReset: () => setCut({ trimDb: 0 }) });
+    const startHere = ui.button({ label: 'Start here', variant: 'quiet', title: 'Start the track where it is playing now', onClick: () => markHere('start') });
+    const endHere = ui.button({ label: 'End here', variant: 'quiet', title: 'End the track where it is playing now', onClick: () => markHere('end') });
+    const wholeButton = ui.button({ label: 'Whole track', variant: 'quiet', cls: 'ws-btn--block', title: 'Play the whole track at its matched level', onClick: () => setCut(null) });
+    const cutBox = h('div', { class: 'ws-cut ws-hidden', role: 'group', 'aria-label': 'Part of the track' },
+      cutLine, startSlider.el, endSlider.el, h('div', { class: 'ws-btn-row' }, startHere, endHere), trimSlider.el, wholeButton);
+    /** the part and its length as the sliders show it, and where the music is */
+    function cutText() {
+      const id = cutTarget(), c = id && audio.cutOf(id);
+      if (!c) return;
+      const from = startSlider.value, to = Math.max(from, endSlider.value);
+      cutLine.firstChild.textContent = `${trackName(id)} \u00b7 plays ${clock(to - from)}`;
+      const at = audio.position();
+      cutLine.lastChild.textContent = at && at.id === id ? `\u25b6 ${exact(at.seconds)}` : '';
+    }
+    function cutSync() {
+      const id = cutTarget(), c = id && audio.cutOf(id);
+      cutBox.classList.toggle('ws-hidden', !c || !(c.duration > 0));
+      if (!c || !(c.duration > 0)) return;
+      startSlider.setRange(0, c.duration, 0.1); endSlider.setRange(0, c.duration, 0.1);
+      startSlider.set(c.start); endSlider.set(c.end ?? c.duration); trimSlider.set(c.trimDb);
+      startSlider.setModified(c.start > 0); endSlider.setModified(c.end !== null); trimSlider.setModified(c.trimDb !== 0);
+      const off = locked();
+      for (const x of [startSlider.input, endSlider.input, trimSlider.input, startHere, endHere, wholeButton]) x.disabled = off;
+      wholeButton.disabled = off || (c.start === 0 && c.end === null && c.trimDb === 0);
+      cutText();
+    }
+
+    music.body.append(trackList, cutBox, addButton, picker, volume.el, speakers.el, level, musicButton, musicNote);
 
     function removeMusic(t) {
       if (engine.recording || ui.busy) { ui.toast({ title: 'Wait until the film or export is done' }); return; }
       audio.own.remove(t.id).then(
-        () => ui.toast({ kind: 'ok', title: `Removed ${t.name}`, message: 'The file it came from is untouched.', timeout: 3200 }),
+        () => { if (prefs.cuts[t.id]) { delete prefs.cuts[t.id]; save(); } ui.toast({ kind: 'ok', title: `Removed ${t.name}`, message: 'The file it came from is untouched.', timeout: 3200 }); },
         (e) => ui.toast({ kind: 'error', title: `${t.name} could not be removed`, message: String((e && e.message) || e) }));
     }
 
@@ -463,7 +523,7 @@
       const on = t.id === s.track;
       const mood = s.loading === t.id ? 'Loading…' : t.id === 'auto' && on && s.resolved ? `Fits the world: ${trackName(s.resolved)}` : t.mood;
       const row = h('button', { type: 'button', class: 'ws-row-pick', role: 'radio', 'aria-checked': String(on), tabindex: on ? '0' : '-1' },
-        h('span', { class: 'ws-pick-head' }, h('span', { class: 'ws-pick-name' }, t.name), t.seconds ? h('span', { class: 'ws-pick-meta' }, clock(t.seconds)) : null),
+        h('span', { class: 'ws-pick-head' }, h('span', { class: 'ws-pick-name' }, t.name), t.seconds ? h('span', { class: 'ws-pick-meta', title: t.duration && t.seconds < t.duration - 0.05 ? `A part of ${clock(t.duration)}` : null }, t.duration && t.seconds < t.duration - 0.05 ? `\u2702 ${clock(t.seconds)}` : clock(t.seconds)) : null),
         h('span', { class: 'ws-pick-mood' }, mood),
         t.blurb ? h('span', { class: 'ws-pick-blurb' }, t.blurb) : null);
       row.addEventListener('click', () => {
@@ -483,8 +543,9 @@
     function musicSync() {
       if (!audio?.supported) { music.el.classList.add('ws-hidden'); return; }
       const s = audio.state;
-      const key = `${s.track}|${s.resolved}|${s.loading || ''}|${audio.tracks.map((t) => t.id).join()}`;
+      const key = `${s.track}|${s.resolved}|${s.loading || ''}|${audio.tracks.map((t) => (t.file ? `${t.id}:${t.seconds}` : t.id)).join()}`;
       if (trackList.dataset.key !== key) { trackList.dataset.key = key; buildTracks(); }
+      cutSync();
       volume.set(s.volume);
       speakers.set(s.monitor);
       musicButton.replaceChildren(ui.icon(s.playing ? 'stop' : 'music'), h('span', { class: 'ws-btn-label' }, s.playing ? 'Stop music' : 'Play music'));
@@ -598,9 +659,11 @@
       if (audio?.supported) {
         const l = audio.state.playing ? audio.level() : { peak: 0 };
         levelFill.style.transform = `scaleX(${Math.min(1, Math.max(0, l.peak))})`;
+        if (!cutBox.classList.contains('ws-hidden')) cutText();
       }
       if (now - slowAt > 400) {
         slowAt = now; filmTick();
+        if (!cutBox.classList.contains('ws-hidden') && startHere.disabled !== locked()) cutSync();   // a recording began or ended
         if (director.active) { // what the run is really drawn at: the answer to "is it sharp?"
           const m = engine.motion, t = engine.targets;
           nowDraw.textContent = t ? `${t.width} × ${t.height}${m.active && m.scale < 0.999 ? ` · drawn at ${Math.round(m.scale * 100)} %` : ' · full size'}` : '';

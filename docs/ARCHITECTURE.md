@@ -345,7 +345,12 @@ but in the file), `setEnergy(0..1)` (note density and loudness, not the piece; t
 `setWorld(spec)` (`main.js` calls it on every world), `level()` (meter), `fadeOut(s)`,
 `startRecording({fadeIn})` → `{track, stop(fade), discard()} | null` (a `MediaStreamTrack` for the recorder; the music restarts from
 its first note at that moment), `render(id, opts)` (offline, deterministic to float rounding), `plan(id, opts)` (the events without
-any audio, for tests), `define`, `defineFile`, `undefineFile(id)`, `own`, `preload(id)`, `get`, `suggest`, `theory`, `stats`, `debug`.
+any audio, for tests), `define`, `defineFile`, `undefineFile(id)`, `setCut(id, {start, end, trimDb} | null)` (the part of a file track
+that plays, in seconds of the file, and a level of the user's own from -12 to +12 dB; it may be set before the track is defined;
+playing music moves to a new start at once unless a recording tap is open), `cutOf(id)` → `{start, end, trimDb, duration}`,
+`position()` → `{id, seconds} | null` (where in its file the playing file track is), `own`, `preload(id)`, `get`, `suggest`,
+`theory`, `stats`, `debug`. A file track's entry in `tracks` also has `duration` (the whole file), `start`, `end` and `trimDb`;
+its `seconds` is the part that plays, so fitting a film to it fits the cut.
 
 **Signal flow.** Generated: voices → buses (dry, room, delay sends) → tone filter → trim → fade → master (high-pass → glue
 compressor → limiter → soft clip → fade → volume) → meter, speakers (monitor gain) and the recording tap

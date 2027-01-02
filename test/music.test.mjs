@@ -207,7 +207,7 @@ test('file tracks: defineFile lists a track, keeps the generated ones and never 
   assert.equal(F.defineFile({ id: 'my-song', name: 'My song', mood: 'slow, wide', blurb: 'My own music.', seconds: 88, load: async () => { loads++; return wavBytes(1); } }), true);
   assert.equal(F.tracks, list, 'the list is extended in place');
   assert.deepEqual(plain(F.tracks.map((t) => t.id)), [...generated, 'my-song'], 'file tracks come after the generated ones');
-  assert.deepEqual(plain(F.tracks.at(-1)), { id: 'my-song', name: 'My song', mood: 'slow, wide', blurb: 'My own music.', group: 'Your music', seconds: 88, file: true });
+  assert.deepEqual(plain(F.tracks.at(-1)), { id: 'my-song', name: 'My song', mood: 'slow, wide', blurb: 'My own music.', group: 'Your music', seconds: 88, duration: 88, start: 0, end: null, trimDb: 0, file: true });
   assert.equal(F.get('my-song').gainDb, -3, 'the default gainDb');
   assert.equal(F.get('my-song').file, true);
   assert.ok(F.tracks.slice(0, -1).every((t) => !t.file && t.group === undefined), 'generated entries keep their shape');
@@ -241,6 +241,45 @@ test('file tracks: defineFile lists a track, keeps the generated ones and never 
   assert.equal(F.state.loading, null);
   assert.equal(F.plan('my-song').events.length, 0, 'a file has no notes');
   assert.equal(await F.render('my-song', { seconds: 1 }), null);
+});
+
+test('file tracks: a cut chooses the part that plays and its level, and the list shows what plays', () => {
+  const F = loadGenerator(root, /^src\/audio\/(audio|tracks)\.js$/).audio;
+  let changes = 0;
+  F.on('change', () => changes++);
+  assert.equal(F.setCut('later-song', { start: 12, end: 50 }), true, 'a cut can wait for its track');
+  F.defineFile({ id: 'later-song', seconds: 100, load: async () => wavBytes(1) });
+  const entry = () => plain(F.tracks.find((t) => t.id === 'later-song'));
+  assert.deepEqual([entry().start, entry().end, entry().seconds, entry().duration], [12, 50, 38, 100], 'seconds is what plays, duration the whole file');
+  const before = changes;
+  assert.equal(F.setCut('later-song', { end: null }), true);
+  assert.deepEqual([entry().start, entry().end, entry().seconds], [12, null, 88], 'fields not given are kept');
+  assert.ok(changes > before, 'the page hears about it');
+  F.setCut('later-song', { trimDb: 30 });
+  assert.equal(F.cutOf('later-song').trimDb, 12, 'the level is kept within 12 dB');
+  // kept inside the file: a part is at least a second long, and an end before the start plays to the end
+  F.setCut('later-song', { start: 150 });
+  assert.deepEqual(plain(F.cutOf('later-song')), { start: 99, end: null, trimDb: 12, duration: 100 });
+  F.setCut('later-song', { start: 40, end: 40.5 });
+  assert.deepEqual([F.cutOf('later-song').start, F.cutOf('later-song').end], [40, 41]);
+  F.setCut('later-song', { start: 40, end: 10 });
+  assert.equal(F.cutOf('later-song').end, null);
+  F.setCut('later-song', { start: 5, end: 99.99 });
+  assert.equal(F.cutOf('later-song').end, null, 'an end at the file\'s end is no end');
+  // refused, and nothing changes
+  for (const bad of [{ start: -1 }, { start: 'x' }, { end: NaN }, { trimDb: null }]) assert.equal(F.setCut('later-song', bad), false, JSON.stringify(bad));
+  assert.equal(F.setCut('weightless', { start: 3 }), false, 'a generated track has no cut');
+  assert.equal(F.setCut('', { start: 3 }), false);
+  assert.equal(F.cutOf('weightless'), null);
+  assert.equal(F.cutOf('later-song').start, 5);
+  // back to the whole file; a track taken away forgets its cut
+  F.setCut('later-song', null);
+  assert.deepEqual(plain(F.cutOf('later-song')), { start: 0, end: null, trimDb: 0, duration: 100 });
+  F.setCut('later-song', { start: 20 });
+  F.undefineFile('later-song');
+  F.defineFile({ id: 'later-song', seconds: 100, load: async () => wavBytes(1) });
+  assert.equal(F.cutOf('later-song').start, 0);
+  assert.equal(F.position(), null, 'nothing plays without Web Audio');
 });
 
 const CHROME = process.env.CHROME_BIN || ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Chromium.app/Contents/MacOS/Chromium', '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].find((p) => existsSync(p));
