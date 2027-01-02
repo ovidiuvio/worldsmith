@@ -42,7 +42,8 @@ Cloudflare Pages is connected to the repository too and publishes the same folde
 
 ## Adding a look or a type
 
-Looks are named starting points of a type: append to `src/gen/looks-solid.js` or `src/gen/looks-gas.js`. A derived
+Looks are named starting points of a type: append to `src/gen/looks-solid.js` or `src/gen/looks-gas.js`, or for a
+habitable world to `src/gen/looks-living.js` or one of the themed files beside it. A derived
 type is listed in `src/gen/types.js` with a `base`, with its recipe in `derived-solid.js`, `derived-mosaic.js` or
 `derived-gas.js` ([docs/FEATURES.md](docs/FEATURES.md#looks-and-derived-types)). Then check them:
 

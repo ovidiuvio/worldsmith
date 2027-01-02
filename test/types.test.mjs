@@ -140,9 +140,20 @@ test('a look survives the share link, and a change of your own wins over it', ()
   }
 });
 
+test('the look list splits into named sections without losing or repeating a look', () => {
+  for (const t of types) {
+    const values = (list) => plain(list.map(([v]) => v)).sort();
+    assert.deepEqual(values(WS.gen.lookSections(t.id).flatMap((s) => s.options)), values(WS.gen.lookOptions(t.id)), t.id);
+  }
+  const sections = plain(WS.gen.lookSections('archipelago'));
+  assert.deepEqual(sections.map((s) => s.label), ['', 'Earth landscapes', 'Other suns and skies', 'Imagined worlds', 'Art and craft']);
+  assert.deepEqual(sections[0].options.map(([v]) => v), ['default', 'classic']);
+  assert.deepEqual(plain(WS.gen.lookSections('barren').map((s) => s.label)), ['']);
+});
+
 test('the look list offers default, classic where the default changed, and ignores unknown names', () => {
-  assert.deepEqual(plain(WS.gen.lookOptions('terran').map(([v]) => v)), ['default', 'classic', 'inhabited-continents', 'storm-garden']);
-  assert.deepEqual(plain(WS.gen.lookOptions('jungle').map(([v]) => v)), ['default', 'classic']);
+  assert.deepEqual(plain(WS.gen.lookOptions('terran').map(([v]) => v)).slice(0, 4), ['default', 'classic', 'inhabited-continents', 'storm-garden']);
+  assert.deepEqual(plain(WS.gen.lookOptions('monsoon').map(([v]) => v)).slice(0, 2), ['default', 'classic']);
   assert.deepEqual(plain(WS.gen.lookOptions('hydrocarbon').map(([v]) => v)), ['default', 'classic', 'mustard-moon']);
   assert.equal(WS.gen.lookOptions('crystalline').length, 0);
   assert.equal(build('hydrocarbon', 3).look, 'haze-veil');

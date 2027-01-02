@@ -10,8 +10,9 @@
   const registry = new Map();
   const HEX = /^#[0-9a-f]{6}$/i;
 
-  /** register variants for one or more types: { name, weight?, maxStarTemperature?, jitter?, provinces?: [hex, hex, hex], provinceStrength?,
-   *  surface?: { palette: { key: hex } }, ocean?, atmosphere?, clouds? } (any spec fields; hex strings are colours) */
+  /** register variants for one or more types: { name, chosen?, weight?, maxStarTemperature?, jitter?, provinces?: [hex, hex, hex], provinceStrength?,
+   *  surface?: { palette: { key: hex } }, ocean?, atmosphere?, clouds? } (any spec fields; hex strings are colours).
+   *  A `chosen` variant is listed for the type but the seed never picks it, so adding one leaves existing worlds as they were */
   WS.gen.paletteVariants = (typeIds, list) => {
     for (const id of [].concat(typeIds)) registry.set(id, (registry.get(id) || []).concat(list));
   };
@@ -100,16 +101,17 @@
     const options = [{ name: 'classic' }].concat(registry.get(kind) || []);
     let variant = options.find((v) => v.name === want.variant);
     if (!variant) { // walk the list by seed from a per-type start, so neighbouring seeds never share a variant
-      const i = (spec.seed + (WS.core.rng.hashString(kind) >>> 0)) % options.length;
-      variant = options[i];
+      const walk = options.filter((v) => !v.chosen);
+      const i = (spec.seed + (WS.core.rng.hashString(kind) >>> 0)) % walk.length;
+      variant = walk[i];
       // a rare variant passes its turn to one that neither neighbouring seed uses
-      if ((variant.weight ?? 1) < 1 && r.fork('rare').range(0, 1) > variant.weight) variant = options[(i + 2) % options.length];
+      if ((variant.weight ?? 1) < 1 && r.fork('rare').range(0, 1) > variant.weight) variant = walk[(i + 2) % walk.length];
       // a variant made for a particular sun passes its turn the same way under any other
       const suits = (v) => !(spec.star?.temperature > v.maxStarTemperature);
-      if (!suits(variant)) variant = options[(i + 2) % options.length];
-      if (!suits(variant)) variant = options[0];
+      if (!suits(variant)) variant = walk[(i + 2) % walk.length];
+      if (!suits(variant)) variant = walk[0];
     }
-    const { name, weight, jitter, provinces, provinceStrength, note, maxStarTemperature, ...changes } = variant;
+    const { name, chosen, weight, jitter, provinces, provinceStrength, note, maxStarTemperature, ...changes } = variant;
     const colours = toColours(changes);
     // variants give sea colours as hues: keep each world's own brightness so no ocean turns neon
     for (const k of ['deep', 'sediment']) {

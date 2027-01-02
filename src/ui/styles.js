@@ -181,7 +181,7 @@ kbd.ws-kbd { display: inline-grid; place-items: center; min-width: 20px; height:
 .ws-look label { display: flex; flex: 1; min-width: 0; align-items: center; gap: 7px; padding-left: 9px; }
 .ws-look label span { font-size: 9.5px; font-weight: 650; letter-spacing: 0.17em; color: var(--ws-ink-3); }
 .ws-look select { flex: 1; min-width: 0; height: 100%; padding: 0 8px 0 2px; background: transparent; border: 0; font-size: 12.5px; cursor: pointer; text-overflow: ellipsis; }
-.ws-look select option { background: #0b111c; color: #e9f0fa; }
+.ws-look select option, .ws-look select optgroup { background: #0b111c; color: #e9f0fa; }
 .ws-look:focus-within { border-color: var(--ws-accent-line); }
 .ws-random { height: 34px; width: 38px; }
 
