@@ -218,6 +218,9 @@ Aurora Crown), and a green world makes a fine moon under a green giant (`?type=e
 two-tone moon, eyeball world, eight kinds of gas giant and so on). Ten of them (ochre fracture, tholin mosaic, jasper
 marble and others) are painted by the mosaic surface generator.
 
+**Tatooine** is five of the Desert looks, under Imagined worlds: a habitable desert under two suns and two moons, and its
+Binary Sunset (both suns beside the night side), Salt Pans, Red Mesas and Before the Sands (shallow seas and green shores).
+
 To add a look, append to `src/gen/looks-solid.js` or `looks-gas.js`; to add a derived type, add it to
 `src/gen/types.js` with a `base` and write its recipe in `derived-solid.js`, `derived-mosaic.js` or `derived-gas.js`
 ([docs/FEATURES.md](FEATURES.md#looks-and-derived-types)). Then check it:

@@ -2,7 +2,9 @@
 // world() and its settings are described in looks-living.js.
 (function () {
   'use strict';
-  const { world, section, sea, land, isles, weather, cloud, air, sun, green, ring, giant, lit, patches } = window.WS.gen.lookKit.living;
+  const WS = window.WS;
+  const { resolve, FRONT } = WS.gen.lookKit;
+  const { world, section, SECTIONS, sea, land, isles, weather, cloud, air, sun, green, ring, giant, lit, patches } = window.WS.gen.lookKit.living;
   section('imagined');
 
   // some types open with pinkish air, which turns the rim lilac where it crosses the blue: a clear blue edge instead
@@ -244,4 +246,139 @@
   world('pelagic', 'ringed-deep', 'The Ringed Deep',
     ['#04281c', '#083c28', '#2c5c34', '#6c7c40'], ['#c8bc94', '#6c5c3c', '#5c5c60'], ['#012014', '#0c6c50'],
     [weather(24, -8, 0.8), cloud(0.34, '#f0f8f4', { cyclones: 1.6, hurricanes: 2 }), sun(6400, 1.1), ring('icy', '#c8d8e8', '#6c8aa4', 1.35, 2.3), { display: { axialTilt: -0.45 }, ocean: { optics: { plankton: 0 } } }]);
+  // ---- Tatooine: a habitable desert under two suns and two moons.  The name and the idea come from Star Wars;
+  // everything seen here is generated.
+  const SAND = {
+    sand: '#d9a866', sandPale: '#f0d298', sandRed: '#b37640', dust: '#d8b276', soil: '#c08e54', soilDark: '#86592f',
+    gravel: '#a87e52', laterite: '#a66838', clay: '#c89c66', rock: '#93704a', rockRed: '#9a5a34', rockDark: '#5a3f2c',
+    rockLight: '#c6a274', limestone: '#d8ba8a', scree: '#a68258', basalt: '#4c372a', strata1: '#865232', strata2: '#c48a50',
+    strata3: '#a0663c', strata4: '#eaca92', beach: '#e4c088', riverDry: '#b68a56', riverBed: '#966c46', lakeBed: '#b29a72',
+    salt: '#f6ecd4', saltDirty: '#dcc8a2',
+  };
+  // the plain world takes its sand by the seed: as it is, sun-bleached bone over tan stone, or deeper ochre and amber
+  const SANDS = [
+    {},
+    { sand: '#dabc88', sandPale: '#f2deb4', sandRed: '#b8905a', dust: '#dac094', soil: '#c4a270', rock: '#9c8260', rockLight: '#ccb08a' },
+    { sand: '#d99a3e', sandPale: '#f2c672', sandRed: '#ae6a26', dust: '#d8a456', soil: '#bc8036', rock: '#8c6032', rockLight: '#c2904e' },
+  ];
+  const steady = (tones) => ({ variant: 'classic', strength: 0, provinces: 0.3, tones });
+
+  /** the desert itself, which all five share */
+  const twinSuns = (rng) => {
+    // patches near the face turned to the opening view, somewhere new for every seed
+    const scattered = (lo, hi, [lat, lon], radius, more) => Array.from({ length: rng.int(lo, hi) }, () => Object.assign({
+      lat: rng.range(-lat, lat), lon: FRONT + rng.range(-lon, lon), radius: rng.range(radius[0], radius[1]),
+    }, more()));
+    const massifs = scattered(3, 4, [42, 75], [10, 22], () => ({ color: '#86603c', strength: rng.range(0.6, 0.85), ragged: rng.range(1, 1.3), stretch: rng.range(1.3, 2.2) }));
+    // dry lake beds: pale, drawn out east to west and broken at the edges
+    const lakeBeds = scattered(2, 3, [34, 60], [5, 9], () => ({ color: '#f4dfae', strength: rng.range(0.65, 0.8), soft: 0.12, ragged: 1.5, solid: 0.35, stretch: rng.range(1.5, 2.4) }));
+    return {
+      sky: { nebula: rng.range(0.03, 0.12), milkyWay: rng.range(0.25, 0.5) }, rings: { enabled: false }, camera: { distance: 3.8 },
+      star: { temperature: Math.round(rng.range(5700, 6100)), intensity: 1.08, angularRadius: 0.0058 },
+      // the second sun, smaller and redder, stays close beside the first wherever that stands
+      star2: {
+        visible: true, offsetAz: rng.range(5, 8), offsetEl: rng.range(-4, -2), angularRadius: 0.0048,
+        temperature: Math.round(rng.range(3500, 4000)), intensity: 0.9,
+      },
+      moons: [
+        { radius: 0.085, distance: 7.5, type: 'regolith', azimuth: rng.range(146, 154), elevation: rng.range(16, 20) },
+        { radius: 0.045, distance: 9.5, type: 'regolith', azimuth: rng.range(205, 215), elevation: rng.range(-14, -8) },
+      ],
+      display: { axialTilt: rng.range(0.1, 0.3) * (rng.chance(0.5) ? 1 : -1), spin: 0 },
+      ocean: { enabled: false },
+      terrain: {
+        continents: { fraction: rng.range(0.55, 0.7) }, relief: { oceanDepth: 0.14, hills: 0.75 },
+        dunes: { coverage: rng.range(0.6, 0.75), scale: rng.range(1, 1.4), height: 1.2 },
+        canyons: { strength: rng.range(0.4, 0.6), rifts: rng.int(1, 3), mesas: rng.range(0.3, 0.5), terraces: 0.2 },
+        saltFlats: { coverage: rng.range(0.18, 0.28) }, volcanoes: { activity: 0 },
+        normalStrength: rng.range(1.5, 1.9), // dunes and mesas catch the light from orbit
+      },
+      climate: { equatorTemp: rng.range(38, 44), poleTemp: rng.range(8, 16), humidity: rng.range(0.03, 0.06) },
+      hydrology: { rivers: { liquid: false, density: rng.range(0.6, 0.9) } },
+      surface: { vegetation: 0, snow: 0, seaIce: 0, variation: 1.4, palette: Object.assign({}, SAND), regions: [...massifs, ...lakeBeds] },
+      atmosphere: { density: rng.range(0.8, 0.92), haziness: rng.range(0.8, 1), tint: '#f4c892' },
+      clouds: { coverage: rng.range(0.04, 0.08), cirrus: 0.3 },
+      aurora: { intensity: 0 },
+    };
+  };
+  const tatooine = (id, name, changes) => WS.gen.look('desert', {
+    id, name, section: SECTIONS.imagined,
+    make(rng, spec) {
+      // shaded lee sides for the dunes, added to the world itself: a look that listed its terrain features would
+      // replace the provinces and painted patches that are added after it
+      spec.terrain.features = (spec.terrain.features || []).concat([{ name: 'landDuneLee', strength: 0.65, freq: 24, scale: 1, shadow: '#6a3a18' }]);
+      return resolve(WS.gen.deepMerge(twinSuns(rng), changes(rng)));
+    },
+  });
+
+  tatooine('tatooine', 'Tatooine', (rng) => ({
+    surface: { palette: rng.pick(SANDS) },
+    colorway: Object.assign(steady(['#b37640', '#e8c68c', '#86603c']), { strength: 0.5 }),
+  }));
+
+  // Seen from the night side: both suns just past the limb, and a few settlement lights below.
+  tatooine('tatooine-binary-sunset', 'Tatooine · Binary Sunset', () => ({
+    camera: { distance: 5.4, yaw: 0, pitch: 0.1 }, display: { exposure: 1.1 },
+    star: { azimuth: 171, elevation: 3, temperature: 5200, intensity: 1.15, angularRadius: 0.0085 },
+    star2: { visible: true, offsetAz: -5, offsetEl: -4, angularRadius: 0.0068, temperature: 3300, intensity: 1 },
+    atmosphere: { density: 1.15, haziness: 1.35 }, surface: { civilization: 0.3 }, night: { lights: 1.9 },
+    colorway: steady(['#b37640', '#e8c68c', '#86603c']),
+  }));
+
+  tatooine('tatooine-salt-pans', 'Tatooine · Salt Pans', () => ({
+    terrain: { saltFlats: { coverage: 0.7 }, dunes: { coverage: 0.35 }, canyons: { strength: 0.2 } },
+    colorway: steady(['#d8bc8a', '#f4ead0', '#a8845a']),
+    surface: {
+      palette: { sand: '#d0a670', sandPale: '#ecd6a8', salt: '#fdf8ea', saltDirty: '#e4d4b2' },
+      regions: [
+        { lat: 8, lon: -98, radius: 16, color: '#fbf2da', strength: 0.88, soft: 0.1, ragged: 1.5, solid: 0.45, stretch: 2.1 },
+        { lat: -4, lon: -78, radius: 9, color: '#faf0d6', strength: 0.85, soft: 0.1, ragged: 1.5, solid: 0.4, stretch: 2.6 },
+        { lat: -26, lon: -60, radius: 11, color: '#f6ead0', strength: 0.85, soft: 0.12, ragged: 1.5, solid: 0.4, stretch: 1.6 },
+        { lat: 34, lon: -130, radius: 10, color: '#f8eed6', strength: 0.85, soft: 0.12, ragged: 1.4, solid: 0.4, stretch: 1.9 },
+        { lat: 22, lon: -108, radius: 5, color: '#fcf6e4', strength: 0.9, soft: 0.1, ragged: 1.3, solid: 0.6, stretch: 2.4 },
+        { lat: -12, lon: -128, radius: 16, color: '#8c6a46', strength: 0.7, ragged: 1.25, stretch: 1.8 },
+        { lat: 26, lon: -58, radius: 12, color: '#8a6644', strength: 0.7, ragged: 1.25, stretch: 1.6 },
+      ],
+    },
+  }));
+
+  tatooine('tatooine-red-mesas', 'Tatooine · Red Mesas', () => ({
+    terrain: { canyons: { strength: 0.95, rifts: 5, mesas: 0.85, terraces: 0.5, depth: 1.5 }, dunes: { coverage: 0.25 }, saltFlats: { coverage: 0.06 } },
+    atmosphere: { tint: '#f0ac84' },
+    colorway: steady(['#9c3c1c', '#d8925a', '#5c2a1c']),
+    surface: {
+      palette: {
+        sand: '#c4764a', sandPale: '#e2aa72', sandRed: '#9c3c1c', dust: '#c68458', soil: '#a85a32', soilDark: '#6a321e', gravel: '#94583a',
+        laterite: '#9c401e', rock: '#94442a', rockRed: '#a8401c', rockDark: '#4c2418', rockLight: '#c47a50', scree: '#9a5a3a',
+        basalt: '#3c2018', strata1: '#6a2212', strata2: '#b65028', strata3: '#843018', strata4: '#e2a266',
+      },
+      regions: [
+        { lat: 14, lon: -108, radius: 24, color: '#7c3018', strength: 0.75, ragged: 1.25, stretch: 1.7 },
+        { lat: -20, lon: -70, radius: 19, color: '#6a2a18', strength: 0.75, ragged: 1.3, stretch: 1.9 },
+        { lat: 30, lon: -54, radius: 12, color: '#e0a870', strength: 0.65, ragged: 1.1 },
+      ],
+    },
+  }));
+
+  // Before the water went: shallow turquoise seas and green shores on a world already turning to sand.
+  tatooine('tatooine-before-the-sands', 'Tatooine · Before the Sands', () => ({
+    ocean: { enabled: true, coverage: 0.14, optics: { absorb: [700, 55, 45], deep: '#044460' } },
+    hydrology: { rivers: { liquid: true, density: 1 }, lakes: { enabled: true } },
+    climate: { equatorTemp: 30, poleTemp: 0, humidity: 0.4 },
+    terrain: { canyons: { rifts: 0 }, dunes: { coverage: 0.4 }, saltFlats: { coverage: 0.14 } }, // water in a rift would draw a thin arc
+    clouds: { style: 'water', coverage: 0.3 },
+    colorway: steady(['#8a8c3c', '#d8b070', '#86603c']),
+    surface: {
+      vegetation: 0.75,
+      palette: {
+        grass: '#7c9038', shrub: '#6a7636', forest: '#365c2a', forestDry: '#6c6e2e', forestTropical: '#2c562a', savanna: '#a8903c',
+        grassDry: '#b89c4c', steppe: '#b89a50', wetland: '#36583a', moss: '#52702c', beach: '#f2dea8', seabedShallow: '#40b8a8',
+        reef: '#389c90', sediment: '#b89c68',
+      },
+      regions: [
+        { lat: -18, lon: -62, radius: 16, color: '#b08650', strength: 0.65, ragged: 1.3, stretch: 1.8 },
+        { lat: 26, lon: -122, radius: 18, color: '#c49a5c', strength: 0.65, ragged: 1.3, stretch: 1.6 },
+      ],
+    },
+  }));
 })();
