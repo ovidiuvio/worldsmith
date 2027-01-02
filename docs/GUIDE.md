@@ -239,6 +239,11 @@ set by the helpers (a giant in one of these skies also comes without its aurora)
 **Tatooine** is five of the Desert looks, under Imagined worlds: a habitable desert under two suns and two moons, and its
 Binary Sunset (both suns beside the night side), Salt Pans, Red Mesas and Before the Sands (shallow seas and green shores).
 
+**Forest palette variants.** Under **Palette variant** in the colour controls, Forest also lists eight drawn from
+science: black leaves under a red dwarf, golden leaves under an F star, autumn pigments, the true colour a satellite sees,
+red Oxisol earth, Podzol taiga, serpentine barrens and humic blackwater. They change colour only, and no seed picks one by
+itself.
+
 To add a look, append to `src/gen/looks-solid.js` or `looks-gas.js` (habitable worlds go in `looks-living.js` or a themed file beside it, where
 `world()` builds one from a foliage, a ground and a water palette, and `section()` names the part of the Look list that
 the looks after it belong to); to add a derived type, add it to
