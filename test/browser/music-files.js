@@ -98,6 +98,20 @@
   check('gainDb scales the file exactly (-6 dB, offline, no dynamics)', Math.abs(want - got) < 0.2, `file ${want.toFixed(2)} dB expected, rendered ${got.toFixed(2)} dB`);
   check('the render starts with the file\'s first tone', tone(rl, SR, 0.15, 0.85, 440) > 20 * tone(rl, SR, 0.15, 0.85, 880), '');
   out.gainDb = { expected: +want.toFixed(2), rendered: +got.toFixed(2) };
+
+  // ---- a cut: 2.5-4.5 s of the file (0.5 s of 880 Hz, then the fifth), looped, and a level of its own
+  A.setCut('zz-test', { start: 2.5, end: 4.5 });
+  const cutRaw = (await A.render('zz-test', { seconds: 4, raw: true, sampleRate: SR })).getChannelData(0);
+  check('a cut starts where it is set (880 Hz first, not the file\'s 440 Hz start)', tone(cutRaw, SR, 0.1, 0.4, 880) > 20 * tone(cutRaw, SR, 0.1, 0.4, 440), '');
+  check('and plays on into the file (the fifth after 0.5 s)', tone(cutRaw, SR, 0.8, 1.4, 330) > 20 * tone(cutRaw, SR, 0.8, 1.4, 880), '');
+  // 2 s long, so it crossfades over 0.5 s: from 1.5 s the next pass fades in with the 880 Hz of its start
+  const again = tone(cutRaw, SR, 1.7, 2.0, 880), first = tone(cutRaw, SR, 0.1, 0.4, 880);
+  check('at its end it loops to its own start, not the file\'s (880 Hz again at 1.7-2.0 s, no 440 Hz)', again > 0.3 * first && again > 20 * tone(cutRaw, SR, 1.7, 2.0, 440), `${(again / first).toFixed(2)} of the first 880 Hz`);
+  A.setCut('zz-test', { trimDb: -6 });
+  const quieter = rmsDb((await A.render('zz-test', { seconds: 4, raw: true, sampleRate: SR })).getChannelData(0), Math.floor(0.8 * SR), Math.floor(1.4 * SR));
+  const asCut = rmsDb(cutRaw, Math.floor(0.8 * SR), Math.floor(1.4 * SR));
+  check('the cut\'s own level is added to the matched one (-6 dB)', Math.abs(asCut - quieter - 6) < 0.2, `${asCut.toFixed(2)} -> ${quieter.toFixed(2)} dB`);
+  A.setCut('zz-test', null);
   const fullChain = await A.render('zz-test', { seconds: 8, sampleRate: SR });
   const gotFull = rmsDb(fullChain.getChannelData(0), Math.floor(1.2 * SR), Math.floor(2.8 * SR));
   check('through the whole master chain the level is still exactly file + gainDb (no compressor makeup, no squash)', Math.abs(want - gotFull) < 0.2, `expected ${want.toFixed(2)} dB, rendered ${gotFull.toFixed(2)} dB`);
@@ -129,6 +143,14 @@
   check('play() resolves true, the track is resolved to the file and playing', played === true && A.state.playing && A.state.resolved === 'zz-test' && A.state.loading === null, JSON.stringify(A.state));
   const age0 = A.debug.age();
   check('the music starts at the file\'s beginning (age about 0 right after play)', age0 !== null && age0 < 0.3, `${age0?.toFixed(2)} s`);
+  const pos0 = A.position();
+  check('position() follows the file from its start', pos0 && pos0.id === 'zz-test' && pos0.seconds < 0.4, JSON.stringify(pos0));
+  A.setCut('zz-test', { start: 3 });
+  await sleep(700);
+  const pos1 = A.position();
+  check('a new start moves the playing music there at once', pos1 && pos1.seconds > 3.2 && pos1.seconds < 4.2, JSON.stringify(pos1));
+  A.setCut('zz-test', null);
+  await sleep(700);
   const meter = [];
   for (let i = 0; i < 200; i++) { await sleep(100); meter.push(db(A.level().rms)); }
   const m = meter.slice(10).sort((a, b) => a - b), mMedian = m[Math.floor(m.length / 2)];

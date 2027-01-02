@@ -616,6 +616,22 @@
   let loadCap = 20000;         // ms that play() and startRecording() wait for a file to be loaded and decoded
   const decoded = new Map();   // id -> AudioBuffer of the last two files used (decoded with the live context, so at its sample rate)
   const decoding = new Map();  // id -> Promise<AudioBuffer | null>: one decode per file at a time
+  const cuts = new Map();      // id -> {start, end, trimDb}: the part of a file track that plays, and a level of the user's own
+  const NO_CUT = { start: 0, end: null, trimDb: 0 };
+  const MIN_PART = 1;          // the shortest part of a file that can be cut out, in seconds
+  /** the cut of a file track, kept inside a file of `duration` seconds (0: not known yet) */
+  function cutFor(id, duration) {
+    const c = cuts.get(id) || NO_CUT;
+    if (!(duration > 0)) return { ...c };
+    const start = clamp(c.start, 0, Math.max(0, duration - MIN_PART));
+    const end = c.end === null || c.end >= duration - 0.05 ? null : clamp(c.end, Math.min(duration, start + MIN_PART), duration);
+    return { start, end, trimDb: c.trimDb };
+  }
+  /** what A.tracks shows of a file track: `seconds` is what plays (the cut), `duration` the whole file */
+  function fileEntry(d) {
+    const c = cutFor(d.id, d.seconds), played = d.seconds > 0 ? (c.end ?? d.seconds) - c.start : 0;
+    return { id: d.id, name: d.name, mood: d.mood, blurb: d.blurb, group: d.group, seconds: played, duration: d.seconds, start: c.start, end: c.end, trimDb: c.trimDb, file: true };
+  }
 
   /**
    * Add a track that plays an encoded audio file: {id, name, mood, blurb, group = 'Your music', seconds, gainDb = -3,
@@ -635,9 +651,42 @@
     };
     defs.set(id, d);
     decoded.delete(id);                                 // a new definition: whatever was decoded for the old one is stale
-    putTrack({ id, name: d.name, mood: d.mood, blurb: d.blurb, group: d.group, seconds: d.seconds, file: true });
+    putTrack(fileEntry(d));
     emit();                                             // the list changed: a page that shows it can read A.tracks again
     return true;
+  };
+
+  /**
+   * Choose the part of a file track that plays, and a level of your own on top of its matched one: {start, end, trimDb}, in
+   * seconds of the file and dB (end null: to the file's end; trimDb from -12 to +12). null goes back to the whole file.
+   * Music, videos, films and offline renders all play the part from its start, and loop it when the music outlasts it. A cut
+   * may be set before its track is defined. Playing music moves to the new start at once, but never under a recording.
+   * -> false for a bad value or a generated track
+   */
+  A.setCut = (id, cut) => {
+    id = String(id || '');
+    const def = defs.get(id);
+    if (!id || (def && !def.file)) return false;
+    if (cut === null) cuts.delete(id);
+    else {
+      const num = (v, dflt) => (v === undefined ? dflt : v === null ? null : Number.isFinite(+v) ? +v : NaN);
+      const was = cuts.get(id) || NO_CUT, start = num(cut && cut.start, was.start), end = num(cut && cut.end, was.end), trimDb = num(cut && cut.trimDb, was.trimDb);
+      if (!Number.isFinite(start) || start < 0 || (end !== null && !Number.isFinite(end)) || !Number.isFinite(trimDb) || trimDb === null) return false;
+      cuts.set(id, { start, end: end !== null && end <= start ? null : end, trimDb: clamp(trimDb, -12, 12) });
+    }
+    if (!def) return true;
+    putTrack(fileEntry(def));
+    const cur = current();
+    if (live && state.playing && !taps && cur && cur.def.id === id && getDecoded(id)) { retire(0.35); startInstance(id, { fade: 0.25 }); }
+    emit();
+    return true;
+  };
+  /** the cut of a file track as it plays: {start, end, trimDb, duration}; null for a track that is not a file */
+  A.cutOf = (id) => {
+    const def = defs.get(id);
+    if (!def || !def.file) return null;
+    const buf = getDecoded(id), duration = buf ? buf.duration : def.seconds;
+    return { ...cutFor(id, duration), duration };
   };
 
   /** take a file track off the list. When it was the selected one, the selection moves to `auto` */
@@ -645,6 +694,7 @@
     if (!defs.get(id)?.file) return false;
     if (state.track === id) A.select('auto');           // while it is still defined: playing music crossfades away from it
     defs.delete(id);
+    cuts.delete(id);
     decoded.delete(id);
     const at = A.tracks.findIndex((t) => t.id === id);
     if (at >= 0) A.tracks.splice(at, 1);
@@ -710,11 +760,12 @@
    * The first pass starts at the file's beginning at t0. Same instance interface as a generated track.
    */
   function makeFileInstance(ctx, master, def, buffer, t0) {
-    const level = ctx.createGain(); level.gain.value = Math.pow(10, def.gainDb / 20);
+    const cut = cutFor(def.id, buffer.duration), from = cut.start;   // the part of the file that plays
+    const level = ctx.createGain(); level.gain.value = Math.pow(10, (def.gainDb + cut.trimDb) / 20);
     const fade = ctx.createGain(); fade.gain.value = 0;
     level.connect(fade); fade.connect(master.fileInput);
     const playing = new Set();
-    const dur = buffer.duration, xf = clamp(Math.min(LOOP_FADE, dur / 4), 0.02, LOOP_FADE), hop = Math.max(0.05, dur - xf);
+    const dur = (cut.end ?? buffer.duration) - from, xf = clamp(Math.min(LOOP_FADE, dur / 4), 0.02, LOOP_FADE), hop = Math.max(0.05, dur - xf);
     let pass = 0;
     const rig = {
       ctx, fade, applyEnergy() { /* the music of a file does not follow the energy */ },
@@ -734,13 +785,19 @@
       if (n === 0) { g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1, t + 0.004); } else g.gain.setValueCurveAtTime(FADE_IN_CURVE, t, xf);
       g.gain.setValueCurveAtTime(FADE_OUT_CURVE, t + hop, xf);          // every pass fades out: the next one fades in under it
       src.connect(g); g.connect(level);
-      src.start(behind > 0 ? now + 0.005 : t, behind > 0 ? behind + 0.005 : 0);
+      src.start(behind > 0 ? now + 0.005 : t, from + (behind > 0 ? behind + 0.005 : 0));
       src.stop(t + dur + 0.1);
       playing.add(src);
       src.onended = () => { playing.delete(src); try { g.disconnect(); } catch { /* already gone */ } };
     }
     const inst = {
       def, rig, t0, ended: false, failed: false,
+      /** where in the file the music is at this time of the audio clock (the newest pass, once it has begun) */
+      positionAt(t) {
+        if (t <= t0) return from;
+        const n = Math.floor((t - t0) / hop);
+        return from + Math.min(dur, t - t0 - n * hop);
+      },
       advance(until) {
         if (inst.failed) return;
         try { while (t0 + pass * hop < until) { startPass(pass); pass++; } } catch (e) { inst.failed = true; console.warn(`Music file "${def.id}" stopped being scheduled: ${(e && e.message) || e}`); }
@@ -904,6 +961,7 @@
   }
 
   let playToken = 0;   // a stop() while a file is still being decoded cancels the play() that is waiting for it
+  let taps = 0;        // recording taps open: while one is, a new cut waits for the next start
 
   A.play = async () => {
     if (!A.supported || state.track === 'off') return false;
@@ -1019,14 +1077,16 @@
     state.resolved = id;
     startInstance(id, { fade: Math.max(0.2, fadeIn), at: 0.12 });
     state.playing = true;
+    taps++;
     emit();
     let finished = false;
     const release = () => { try { L.master.out.disconnect(tap); } catch { /* already gone */ } };
+    const close = () => { finished = true; taps = Math.max(0, taps - 1); };
     return {
       track: dest.stream.getAudioTracks()[0],
       async stop(fadeOut = 1.5) {
         if (finished) return;
-        finished = true;
+        close();
         const t = ctx.currentTime;
         tap.gain.cancelScheduledValues(t); tap.gain.setValueAtTime(tap.gain.value, t);
         if (fadeOut > 0) tap.gain.linearRampToValueAtTime(0, t + fadeOut); else tap.gain.setValueAtTime(0, t);
@@ -1036,7 +1096,7 @@
       },
       discard() {
         if (finished) return;
-        finished = true;
+        close();
         const t = ctx.currentTime;
         tap.gain.cancelScheduledValues(t); tap.gain.setValueAtTime(0, t);
         release();
@@ -1085,6 +1145,13 @@
   };
 
   // for the tools and the console
+  /** where the playing file track is: {id, seconds} in seconds of the file; null when no file track plays */
+  A.position = () => {
+    const c = current();
+    if (!live || !state.playing || !c || typeof c.positionAt !== 'function') return null;
+    return { id: c.def.id, seconds: c.positionAt(live.ctx.currentTime) };
+  };
+
   A.debug = {
     get ctx() { return live ? live.ctx : null; },
     get master() { return live ? live.master : null; },
