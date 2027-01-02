@@ -18,6 +18,21 @@
       "ns": "ost"
     },
     {
+      "id": "amber-canyon",
+      "name": "Amber Canyon",
+      "mood": "Soundtrack · 2:15",
+      "blurb": "Recorded music that plays as it was made, with its own intro and ending.",
+      "group": "Soundtrack",
+      "seconds": 135.1,
+      "gainDb": -1.8,
+      "lufs": -14.2,
+      "peak": -0.5,
+      "type": "audio/mpeg",
+      "bytes": 3270414,
+      "chunk": "music/soundtrack/pack/amber-canyon.js",
+      "ns": "ost"
+    },
+    {
       "id": "beneath-the-orange-cloud",
       "name": "Beneath the Orange Cloud",
       "mood": "Soundtrack · 2:41",
@@ -30,6 +45,21 @@
       "type": "audio/mpeg",
       "bytes": 3889520,
       "chunk": "music/soundtrack/pack/beneath-the-orange-cloud.js",
+      "ns": "ost"
+    },
+    {
+      "id": "cosmic-nebula",
+      "name": "Cosmic Nebula",
+      "mood": "Soundtrack · 2:12",
+      "blurb": "Recorded music that plays as it was made, with its own intro and ending.",
+      "group": "Soundtrack",
+      "seconds": 132.4,
+      "gainDb": -1.8,
+      "lufs": -14.2,
+      "peak": -0.3,
+      "type": "audio/mpeg",
+      "bytes": 3195770,
+      "chunk": "music/soundtrack/pack/cosmic-nebula.js",
       "ns": "ost"
     },
     {
@@ -48,6 +78,21 @@
       "ns": "ost"
     },
     {
+      "id": "golden-sepia",
+      "name": "Golden Sepia",
+      "mood": "Soundtrack · 2:16",
+      "blurb": "Recorded music that plays as it was made, with its own intro and ending.",
+      "group": "Soundtrack",
+      "seconds": 136.8,
+      "gainDb": -1.8,
+      "lufs": -14.2,
+      "peak": -1.3,
+      "type": "audio/mpeg",
+      "bytes": 3299450,
+      "chunk": "music/soundtrack/pack/golden-sepia.js",
+      "ns": "ost"
+    },
+    {
       "id": "orbiting-the-silent-green",
       "name": "Orbiting the Silent Green",
       "mood": "Soundtrack · 1:03",
@@ -60,6 +105,21 @@
       "type": "audio/mpeg",
       "bytes": 1541933,
       "chunk": "music/soundtrack/pack/orbiting-the-silent-green.js",
+      "ns": "ost"
+    },
+    {
+      "id": "pale-mist",
+      "name": "Pale Mist",
+      "mood": "Soundtrack · 2:35",
+      "blurb": "Recorded music that plays as it was made, with its own intro and ending.",
+      "group": "Soundtrack",
+      "seconds": 155.4,
+      "gainDb": -1.8,
+      "lufs": -14.2,
+      "peak": -0.2,
+      "type": "audio/mpeg",
+      "bytes": 3736832,
+      "chunk": "music/soundtrack/pack/pale-mist.js",
       "ns": "ost"
     },
     {

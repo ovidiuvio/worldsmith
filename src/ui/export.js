@@ -999,10 +999,22 @@ void main() {
     // video: the canvas is captured directly, so the interface is never in the file
     const videoSection = ui.section(ui, 'export:video', 'Video');
     const videoFormatOptions = videoFormats();
-    let videoFormat = videoFormatOptions[0]?.id || '';
-    let videoSize = 1920, videoFps = 60, recording = null, recordingStarting = false;
+    // 4K MP4 unless this browser or GPU cannot
+    let videoFormat = (videoFormatOptions.find((f) => f.id === 'h264') || videoFormatOptions[0])?.id || '';
+    let videoSize = limit >= 3840 ? 3840 : 1920, videoFps = 60, recording = null, recordingStarting = false;
+    // 4K keeps the window's shape inside a UHD frame (3840 × 2160, or 2160 × 3840 when tall): 2880 × 2160 for a 4:3 window. A long
+    // edge alone would ask for 3840 × 2880 there, which H.264 encoders refuse. The film then fills the window as it is drawn, so
+    // what is clicked and labelled on screen is what is recorded.
+    const videoSizeOptions = () => {
+      if (videoSize === 'view') return {};
+      if (videoSize !== 3840) return { longEdge: videoSize };
+      const a = Math.max(1e-3, engine.canvas.clientWidth) / Math.max(1e-3, engine.canvas.clientHeight), even = (x) => 2 * Math.round(x / 2);
+      if (a >= 1) { const w = Math.min(3840, 2160 * a); return { width: even(w), height: even(w / a) }; }
+      const h = Math.min(3840, 2160 / a);
+      return { width: even(h * a), height: even(h) };
+    };
     // what the Cinema tab films with: the settings chosen here
-    UI.export.video = { get fps() { return videoFps; }, get format() { return videoFormat; }, get size() { return videoSize; }, sizeOptions: () => (videoSize === 'view' ? {} : { longEdge: videoSize }) };
+    UI.export.video = { get fps() { return videoFps; }, get format() { return videoFormat; }, get size() { return videoSize; }, sizeOptions: videoSizeOptions };
     const formatField = ui.selectField({
       label: 'Format',
       options: videoFormatOptions.map((f) => ({ value: f.id, label: f.label })),
@@ -1014,7 +1026,7 @@ void main() {
       options: [
         { value: 'view', label: 'View' },
         { value: 1920, label: '1080p', title: '1920 px on the long edge' },
-        { value: 3840, label: '4K', disabled: limit < 3840, title: '3840 px on the long edge' },
+        { value: 3840, label: '4K', disabled: limit < 3840, title: 'The window\'s shape within 3840 × 2160 (2160 × 3840 when tall)' },
         { value: 7680, label: '8K', disabled: limit < 7680, title: '7680 px on the long edge' },
       ],
       value: videoSize, onChange: (v) => { videoSize = v; videoTick(); },
@@ -1028,7 +1040,6 @@ void main() {
     const videoFpsDisabled = videoFpsSeg.buttons.map((b) => b.disabled);
     const videoLine = h('div', { class: 'ws-meta-line' }, h('span'), h('span'));
     const videoNote = h('p', { class: 'ws-note' });
-    const videoSizeOptions = () => (videoSize === 'view' ? {} : { longEdge: videoSize });
     const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
     const videoFormatInfo = () => videoFormatOptions.find((f) => f.id === videoFormat) || null;
     const videoFormatShort = (format) => (format ? `${format.ext.toUpperCase()} · ${format.id === 'h264' ? 'H.264' : format.id === 'h265' ? 'H.265' : format.id.toUpperCase()}` : 'video');
@@ -1276,16 +1287,18 @@ void main() {
       });
     }
 
-    // a spec or baked planet file dropped anywhere on the page opens it (instead of the browser navigating to the file)
+    // music, a spec or a baked planet file dropped anywhere on the page is taken in (instead of the browser navigating to the file)
     const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
     window.addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault(); });
     window.addEventListener('drop', (e) => {
       if (e.defaultPrevented || !hasFiles(e)) return;
       e.preventDefault(); // whatever the file is: the browser would leave the page to show it
       const f = e.dataTransfer.files[0];
-      if (f && /\.planet$/i.test(f.name)) openBakedFile(f);
+      const songs = WS.audio?.supported && UI.cinema?.addMusic ? Array.from(e.dataTransfer.files).filter((x) => WS.audio.own?.accepts(x)) : [];
+      if (songs.length) UI.cinema.addMusic(ui, songs);
+      else if (f && /\.planet$/i.test(f.name)) openBakedFile(f);
       else if (f && /\.json$|application\/json/i.test(`${f.type} ${f.name}`)) openImport(f);
-      else ui.toast({ title: 'That file cannot be opened', message: 'Drop a .json world file or a .planet file.', timeout: 3200, key: 'drop' });
+      else ui.toast({ title: 'That file cannot be opened', message: 'Drop a .json world file, a .planet file or music.', timeout: 3200, key: 'drop' });
     });
 
     // saved worlds live in their own section, immediately after the spec section
