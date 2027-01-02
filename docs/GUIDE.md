@@ -218,10 +218,30 @@ Aurora Crown), and a green world makes a fine moon under a green giant (`?type=e
 two-tone moon, eyeball world, eight kinds of gas giant and so on). Ten of them (ochre fracture, tholin mosaic, jasper
 marble and others) are painted by the mosaic surface generator.
 
+**Living worlds.** 361 looks of habitable types have a colour identity and a geography of their own, on Woven's
+terrain and light where the type opens in it; the Look list of each type names them, and a long list files them under
+Earth landscapes, Other suns and skies, Imagined worlds or Art and craft. They live in six files in `src/gen/`:
+
+| file | what is in it |
+|---|---|
+| `looks-living.js` | the helpers, and landscapes, Earth through time, terraforming, other suns, seasons, seas and skies |
+| `looks-places.js` | real landscapes of Earth, each spread over a whole world |
+| `looks-suns.js` | worlds shaped by their star, air, orbit and company |
+| `looks-imagined.js` | invented worlds, and the five Tatooine looks |
+| `looks-art.js` | worlds coloured after paintings, glazes, stones and textiles |
+| `looks-forest.js` | twelve palettes for the Forest type, each read off a handful of colours |
+
+How many of them each type has: Desert 23 · Arid 13 · Savannah 14 · Badlands 3 · Salt Flat 12 · Ocean 16 · Continental 15 · Terran 18 · Tropical 17 · Jungle 15 · Swamp 11 · Archipelago 24 · Pelagic 5 · Arctic 8 · Tundra 14 · Alpine 9 · Forest 28 · Atoll 8 · Mediterranean 18 · Boreal 15 · Monsoon 13 · Steppes 8 · Snow 6 · Prairie 9 · Highland 13 · Tidally Locked 5 · Gaia World 4 · Super-Earth 10 · Eyeball World 7.
+
+Their skies are kept clear of violet: aurora fringes, night glow and the limb of the types that would turn it mauve are
+set by the helpers (a giant in one of these skies also comes without its aurora).
+
 **Tatooine** is five of the Desert looks, under Imagined worlds: a habitable desert under two suns and two moons, and its
 Binary Sunset (both suns beside the night side), Salt Pans, Red Mesas and Before the Sands (shallow seas and green shores).
 
-To add a look, append to `src/gen/looks-solid.js` or `looks-gas.js`; to add a derived type, add it to
+To add a look, append to `src/gen/looks-solid.js` or `looks-gas.js` (habitable worlds go in `looks-living.js` or a themed file beside it, where
+`world()` builds one from a foliage, a ground and a water palette, and `section()` names the part of the Look list that
+the looks after it belong to); to add a derived type, add it to
 `src/gen/types.js` with a `base` and write its recipe in `derived-solid.js`, `derived-mosaic.js` or `derived-gas.js`
 ([docs/FEATURES.md](FEATURES.md#looks-and-derived-types)). Then check it:
 
