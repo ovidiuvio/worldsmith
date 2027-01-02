@@ -64,6 +64,9 @@
     return type === 'tundra' ? WS.gen.deepMerge(out, cold()) : out;
   }
 
+  /** for other looks that keep Woven's terrain, light and air and add colours of their own */
+  WS.gen.wovenFor = woven;
+
   for (const type of TYPES) WS.gen.look(type, { id: 'woven', name: 'Woven', isDefault: true, make: (rng, spec) => woven(type, spec) });
 
   // The air's haze and upper veil are filled in after a look is laid on, so their ceilings are applied here, once the
