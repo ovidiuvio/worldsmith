@@ -140,6 +140,14 @@ test('a look survives the share link, and a change of your own wins over it', ()
   }
 });
 
+test('the look list splits into named sections without losing or repeating a look', () => {
+  for (const t of types) {
+    const values = (list) => plain(list.map(([v]) => v)).sort();
+    assert.deepEqual(values(WS.gen.lookSections(t.id).flatMap((s) => s.options)), values(WS.gen.lookOptions(t.id)), t.id);
+  }
+  assert.deepEqual(plain(WS.gen.lookSections('barren').map((s) => s.label)), ['']);
+});
+
 test('the look list offers default, classic where the default changed, and ignores unknown names', () => {
   assert.deepEqual(plain(WS.gen.lookOptions('terran').map(([v]) => v)), ['default', 'classic', 'inhabited-continents', 'storm-garden']);
   assert.deepEqual(plain(WS.gen.lookOptions('jungle').map(([v]) => v)), ['default', 'classic']);

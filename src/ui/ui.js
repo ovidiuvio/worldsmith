@@ -435,7 +435,11 @@
         if (lookType !== spec.typeId) {
           lookType = spec.typeId;
           const options = WS.gen.lookOptions(spec.typeId);
-          look.replaceChildren(...options.map(([value, label]) => h('option', { value }, label)));
+          const option = ([value, label]) => h('option', { value }, label);
+          // a short list reads best as it is; a long one is split into its sections
+          look.replaceChildren(...(options.length > 12
+            ? WS.gen.lookSections(spec.typeId).flatMap((s) => (s.label ? [h('optgroup', { label: s.label }, s.options.map(option))] : s.options.map(option)))
+            : options.map(option)));
           lookBox.classList.toggle('ws-hidden', !options.length);
         }
         const chosen = app.overrides.look;

@@ -198,8 +198,9 @@ Worlds without a system are drawn as before (a giant's night-side flashes aside,
 ## Looks and derived types
 
 Many types offer **looks**, named starting points picked from the Look list under the seed (or `o={"look":"red-cap"}`
-in the address). A new seed gives new geography in the same look; choosing a look clears your other changes and **Reset
-all** returns to it. Ecumenopolis and Hydrocarbon open in a new default look and keep the earlier one as **Classic**.
+in the address). A long list is split into named sections. A new seed gives new geography in the same look; choosing a
+look clears your other changes and **Reset all** returns to it. Ecumenopolis and Hydrocarbon open in a new default look
+and keep the earlier one as **Classic**.
 
 So do the 22 Earth-like types, which open in **Woven** (`src/gen/looks-woven.js`): land and sea broken up more finely, patchier
 colour, a little more relief with slopes that catch much more light, clumped cloud and thinner air, each worked out from the

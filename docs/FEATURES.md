@@ -384,7 +384,8 @@ type asks `WS.gen.baseOf(spec)`.
 * A **look** (`WS.gen.lookKit.look(type, id, name, overrides)`) is a set of overrides applied under the user's own.
   Its painted regions move together with the seed. `isDefault` makes it what the type opens as; `classic` then means no
   look. An unknown look falls back to the default. A look written by hand may read the world it starts from
-  (`make(rng, spec)`); Woven does, to move each value from the type's own.
+  (`make(rng, spec)`); Woven does, to move each value from the type's own. A look may also name a `section`: a Look list
+  of more than 12 entries shows them as headed groups (`WS.gen.lookSections`).
 
 These keys exist for looks and recipes; no earlier type preset uses them.
 

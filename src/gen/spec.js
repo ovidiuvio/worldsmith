@@ -20,6 +20,7 @@
   const lookHooks = [];
   const derivations = new Map();
   const looks = new Map();
+  const sectionNames = []; // the sections of the look lists, in the order they were first named
 
   /** fn(spec, rng) — fills defaults shared by every type of a renderer family (may be registered more than once) */
   WS.gen.familyDefaults = (family, fn) => {
@@ -40,10 +41,11 @@
   WS.gen.derive = (typeId, fn) => derivations.set(typeId, fn);
   /** the recipe of a derived type (tools and tests) */
   WS.gen.derivation = (typeId) => derivations.get(typeId) || null;
-  /** register looks: {id, name, make(rng) -> overrides, isDefault?, note?} */
+  /** register looks: {id, name, make(rng) -> overrides, isDefault?, section?, note?} */
   WS.gen.look = (typeId, look) => {
     if (!looks.has(typeId)) looks.set(typeId, []);
     looks.get(typeId).push(look);
+    if (look.section && !sectionNames.includes(look.section)) sectionNames.push(look.section);
   };
   WS.gen.looks = (typeId) => looks.get(typeId) || [];
   /** what a look list offers for a type: [[value, label]], the type's own default first; empty when there is no choice */
@@ -52,6 +54,14 @@
     if (!list.length) return [];
     const own = list.find((l) => l.isDefault);
     return [['default', own ? `Default · ${own.name}` : 'Default'], ...(own ? [['classic', 'Classic']] : []), ...list.filter((l) => !l.isDefault).map((l) => [l.id, l.name])];
+  };
+  /** the same options in named sections, for a long list: [{label, options}].  The first has no label and holds
+   *  Default, Classic and the looks that belong to no section */
+  WS.gen.lookSections = (typeId) => {
+    const list = looks.get(typeId) || [];
+    const sections = new Map([['', []], ...sectionNames.map((name) => [name, []])]);
+    for (const option of WS.gen.lookOptions(typeId)) sections.get(list.find((l) => l.id === option[0])?.section || '').push(option);
+    return [...sections].filter(([, options]) => options.length).map(([label, options]) => ({ label, options }));
   };
   /** the look a whole saved spec (a .planet header, an exported world) is in: the one it names, or 'classic' when it was
    *  written before its type gained a default look and so names none; undefined for a type without looks */
